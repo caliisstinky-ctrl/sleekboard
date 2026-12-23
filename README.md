@@ -13,7 +13,7 @@
 # ⌨️ SleekBoard
 
 ![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/version-v0.12.1-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.13.0-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 **A sleek, minimal Android keyboard.**
@@ -28,24 +28,27 @@ by **Cali** · vibe coded with Muse, your personal agent · FOSS
 
 ## ✨ Features
 
-- ⌨️ **Clean keyboard** — a sleek, uncluttered layout that stays out of your way
-- 🔄 **Scroll switch** — scroll to switch layouts quickly
-- ⚡ **Fast & lightweight** — quick to open, easy on your phone
-- 🎨 **Minimal by design** — simple, modern, and focused on typing
-- 🔓 **Free & open source** — no accounts, no ads, no tracking
+- ⌨️ Clean QWERTY layout with a symbols page
+- 🔀 Scroll to switch between letters and symbols
+- ⌫ Improved backspace handling
+- 🔮 Word prediction
+- ⚡ Fast & light — tiny APK, no bloat
+- 🎨 Minimal design that stays out of your way
+- 🔒 Free & open source (MIT)
 
 ## 📲 Install
 
-1. Download `sleekboard-v0.12.1.apk` from the [latest release](../../releases/latest).
-2. Open the APK on your Android phone and allow installs from your browser/files app if asked.
-3. Enable SleekBoard in Android keyboard settings and select it as your input method.
+1. Download **`sleekboard-v0.13.0.apk`** from the [latest release](../../releases/latest).
+2. Install it (allow "Install unknown apps" if Android asks).
+3. Enable SleekBoard in **Settings → System → Languages & input → On-screen keyboard**.
+4. Switch to SleekBoard from the keyboard picker and start typing.
 
-> **Latest release: v0.12.1**
+> SleekBoard is a work in progress — expect rough edges, and feel free to open an issue.
 
 ## 🛠️ Building
 
-Built as a native Android app. Grab the APK from Releases for the ready-to-install build.
+Built with the Android SDK. Open the project in Android Studio, or build from the command line with Gradle.
 
 ## 📄 License
 
-[MIT](LICENSE) © 2026 Cali
+MIT © Cali — see [LICENSE](LICENSE) for details.
