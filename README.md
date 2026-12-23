@@ -1,4 +1,4 @@
-![SleekBoard banner v0.15.3](assets/banner-v0153.svg)
+![SleekBoard banner v0.15.4](assets/banner-v0154.svg)
 
 <div align="center">
 
@@ -13,30 +13,30 @@
 # ⌨️ SleekBoard
 
 ![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/version-v0.15.3-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.15.4-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 **A sleek, minimal Android keyboard.**
 
-by **Cali** · vibe coded with Muse, your personal agent · FOSS
+by **Cali** · FOSS
 
 [⬇️ Download the latest APK](../../releases/latest) · [📦 All releases](../../releases)
 
-Latest release: **SleekBoard v0.15.3** — download `sleekboard-v0.15.3.apk` from the [v0.15.3 release](../../releases/tag/v0.15.3).
+Latest release: **SleekBoard v0.15.4** — download `sleekboard-v0.15.4.apk` from the [v0.15.4 release](../../releases/tag/v0.15.4).
 
 </div>
 
 ---
 
-## ✨ What's new in v0.15.3
+## ✨ What's new in v0.15.4
 
-Navigation-mode handling for gesture and button navigation:
+One-button hub toolbar and clipboard history:
 
-- **Navigation-mode detection** — detects gesture vs button navigation.
-- **Gesture nav** — keyboard sits flush to the bottom with no empty gap.
-- **Button nav** — exact reserve for the navigation buttons.
-- **Override** — Auto/Gesture/Buttons override.
-- **Dev inset readout** — inspect navigation insets in the Dev tab.
+- **One-button hub toolbar** — now the default toolbar.
+- **Clipboard history** — retention, count, and pinned-clip settings with immediate pruning.
+- **Hub** — emoji, snippets, tools, and settings in one place.
+- **Legacy pinned toolbar** — still available as an optional setting.
+- **Privacy** — sensitive clips are never stored or previewed. Tests: 85/85 Root, 186/186 appearance/position, 38/38 navigation, 49/49 hub.
 - **Position settings preserved** across navigation-mode changes.
 - **Tests** — 85/85 Root + 177/177 appearance/position + 38/38 nav.
 
@@ -75,7 +75,7 @@ Open SleekBoard from your launcher to configure it. Five tabs:
 
 ## ⬇️ Install
 
-1. Download `sleekboard-v0.15.3.apk` from the [Latest release (v0.15.3)](../../releases/latest).
+1. Download `sleekboard-v0.15.4.apk` from the [Latest release (v0.15.4)](../../releases/latest).
 2. Open the APK and allow installs from your browser/files app if Android asks.
 3. Open **SleekBoard** and follow the Setup tab: enable the keyboard in system settings, then switch to it.
 
@@ -114,6 +114,6 @@ MIT — see [LICENSE](LICENSE). Free and open source; fork it, learn from it, sh
 
 <div align="center">
 
-Made with ⌨️ and Muse · **SleekBoard v0.15.3**
+Made with ⌨️ and Muse · **SleekBoard v0.15.4**
 
 </div>
