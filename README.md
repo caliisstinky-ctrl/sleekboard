@@ -13,7 +13,7 @@
 # ⌨️ SleekBoard
 
 ![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/version-v0.15.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.15.1-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 **A sleek, minimal Android keyboard.**
@@ -22,7 +22,7 @@ by **Cali** · vibe coded with Muse, your personal agent · FOSS
 
 [⬇️ Download the latest APK](../../releases/latest) · [📦 All releases](../../releases)
 
-Latest release: **SleekBoard v0.15.0** — download `sleekboard-v0.15.0.apk` from the [v0.15.0 release](../../releases/tag/v0.15.0).
+Latest release: **SleekBoard v0.15.1** — download `sleekboard-v0.15.1.apk` from the [v0.15.1 release](../../releases/tag/v0.15.1). v0.15.1 supersedes v0.15.0 and fixes the instant crash when tapping the Root tab after `su` was granted; Root cards are isolated with inline copyable error cards instead of an app crash. Root paths still need on-device confirmation.
 
 </div>
 
@@ -39,7 +39,7 @@ Latest release: **SleekBoard v0.15.0** — download `sleekboard-v0.15.0.apk` fro
 - 🌑 **Dark & light** themes for every vibe
 - 🪶 **Lightweight** — no account, no tracking, works offline
 
-## Root (optional, v0.15.0)
+## Root (optional, v0.15.1)
 
 The **Root** tab is **off by default**. SleekBoard does not prompt for `su` until you explicitly tap **Test root** or run a root action.
 
@@ -54,7 +54,7 @@ The **Root** tab is **off by default**. SleekBoard does not prompt for `su` unti
 
 ## 📥 Install
 
-1️⃣ Download `sleekboard-v0.15.0.apk` from the [latest release](../../releases/latest)
+1️⃣ Download `sleekboard-v0.15.1.apk` from the [latest release](../../releases/latest)
 2️⃣ Open the APK and allow installs from your browser if prompted
 3️⃣ Open SleekBoard, enable it in **Settings → Languages & input**, and set it as your default keyboard
 
