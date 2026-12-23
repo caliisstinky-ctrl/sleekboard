@@ -13,7 +13,7 @@
 # ⌨️ SleekBoard
 
 ![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/version-v0.14.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-v0.15.0-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 **A sleek, minimal Android keyboard.**
@@ -22,7 +22,7 @@ by **Cali** · vibe coded with Muse, your personal agent · FOSS
 
 [⬇️ Download the latest APK](../../releases/latest) · [📦 All releases](../../releases)
 
-Latest release: **SleekBoard v0.14.0** — download `sleekboard-v0.14.0.apk` from the [v0.14.0 release](../../releases/tag/v0.14.0).
+Latest release: **SleekBoard v0.15.0** — download `sleekboard-v0.15.0.apk` from the [v0.15.0 release](../../releases/tag/v0.15.0).
 
 </div>
 
@@ -30,7 +30,7 @@ Latest release: **SleekBoard v0.14.0** — download `sleekboard-v0.14.0.apk` fro
 
 - 🎨 **75 themes** — audited and expanded from 55 to 75 in v0.14.0
 - ⚙️ **82 wired settings** — every setting audited; dead and duplicate settings removed
-- 🗂️ **3 tabs** — Home / Settings / Themes (Patches renamed to Settings), with collapsible sections and option-specific submenus
+- 🗂️ **4 tabs** — Home / Settings / Themes / Root (optional, off by default), with collapsible sections and option-specific submenus
 - ⌨️ **Key-press animation** — dropdown with colorized presets/palettes
 - ␣ **Spacebar customization** — icon, custom text, or blank
 - 🔊 **Key sounds** — click, typewriter, bubble pop, and more
@@ -39,9 +39,22 @@ Latest release: **SleekBoard v0.14.0** — download `sleekboard-v0.14.0.apk` fro
 - 🌑 **Dark & light** themes for every vibe
 - 🪶 **Lightweight** — no account, no tracking, works offline
 
+## Root (optional, v0.15.0)
+
+The **Root** tab is **off by default**. SleekBoard does not prompt for `su` until you explicitly tap **Test root** or run a root action.
+
+- Root status check and keyboard manager
+- Per-app keyboard rules with a watcher service
+- Rboard theme import and Gboard personal dictionary import
+- Root module inventory/manager with safeguards
+- System-app module zip generator
+- Backup/restore and diagnostics
+
+> Root paths still need on-device testing. Clipboard import is intentionally omitted for privacy, and Direct Boot support is not claimed.
+
 ## 📥 Install
 
-1️⃣ Download `sleekboard-v0.14.0.apk` from the [latest release](../../releases/latest)
+1️⃣ Download `sleekboard-v0.15.0.apk` from the [latest release](../../releases/latest)
 2️⃣ Open the APK and allow installs from your browser if prompted
 3️⃣ Open SleekBoard, enable it in **Settings → Languages & input**, and set it as your default keyboard
 
