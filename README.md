@@ -1,4 +1,55 @@
-![SleekBoard banner v0.15.4](assets/banner-v0154.svg)
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/sleekboard-banner.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/sleekboard-banner-light.svg">
+  <img alt="SleekBoard — A keyboard that feels like home." src="assets/sleekboard-banner.svg" width="100%">
+</picture>
+
+### A keyboard that feels like home.
+
+![version](https://img.shields.io/badge/version-v0.15.4-A78BFA?style=flat-square&labelColor=0B0714) ![Android](https://img.shields.io/badge/Android-8.0%2B-A78BFA?style=flat-square&labelColor=0B0714) ![license](https://img.shields.io/badge/license-MIT-A78BFA?style=flat-square&labelColor=0B0714) ![by](https://img.shields.io/badge/by-Cali-FF5CA8?style=flat-square&labelColor=0B0714)
+
+[Download](https://github.com/caliisstinky-ctrl/sleekboard/releases/latest) · [Features](#features) · [Install](#install) · [Screenshots](#screenshots) · [Support](#support)
+
+*Vibe coded by Cali + Cali's Musekick.*
+
+</div>
+
+---
+
+## Features
+
+| | |
+|---|---|
+| **No internet. Ever.** | No INTERNET permission — your typing cannot leave the phone. |
+| **One-button hub** | Clips, emoji, snippets, tools, and settings behind a single ✦ button. |
+| **75 themes** | Phantom Violet AMOLED default, pink as a micro accent only. |
+| **19 key animations** | Colorized press effects, tuned to stay out of your way. |
+| **Offline smarts** | Autocorrect and prediction tuned for few-letter typing. |
+| **Optional Root tab** | Off by default, no su prompt until you tap a root action. |
+
+## Install
+
+> [!TIP]
+> Install the APK, open SleekBoard, tap Enable, then Switch and pick SleekBoard.
+
+## Screenshots
+
+<!-- Real device screenshots go here before publishing. Do not mock these up:
+     capture on a Pixel, drop PNGs in assets/screenshots/, and list them below. -->
+
+| Home | Settings | Detail |
+|---|---|---|
+| _screenshot pending_ | _screenshot pending_ | _screenshot pending_ |
+
+## Honest notes
+
+> [!NOTE]
+> Password-manager autofill chips work with whichever manager Android has set; SleekBoard never sees credential values. Sensitive clips are never stored.
+
+<details>
+<summary><b>Full changelog and deep feature list</b></summary>
 
 <div align="center">
 
@@ -117,3 +168,24 @@ MIT — see [LICENSE](LICENSE). Free and open source; fork it, learn from it, sh
 Made with ⌨️ and Muse · **SleekBoard v0.15.4**
 
 </div>
+
+</details>
+
+<details>
+<summary><b>Credits and inspirations</b></summary>
+
+Gboard's feel, HeliBoard and FlorisBoard's privacy stance, Rboard themes — approach researched, code original.
+
+Design system: Phantom Violet AMOLED — true black, violet glass, purple
+accent, pink micro accent only.
+
+</details>
+
+## Support
+
+Free and open source, forever. If it helps you, a tip helps fund more
+build time: [ko-fi.com/funsizedcali](https://ko-fi.com/funsizedcali)
+
+## License
+
+MIT © 2026 Cali
