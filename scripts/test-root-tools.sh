@@ -2,7 +2,7 @@
 # Off-device logic tests for the Root tab helpers (pure Java, no Android).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-$HOME/workspace/jdk/current}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/jdk/current}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -184,7 +184,7 @@ grep -q 'settingsCategoryOpen' "$MAIN" || fail11 "category list/detail missing"
 grep -q 'ic_stat_sleekboard' app/src/main/java/com/sleekkeyboard/app/RootWatcherService.java || fail11 "notification icon not wired"
 [ -f app/src/main/res/drawable/ic_stat_sleekboard.xml ] || fail11 "notification icon asset missing"
 grep -q 'android:width="24dp"' app/src/main/res/drawable/ic_stat_sleekboard.xml || fail11 "notification icon not 24dp"
-grep -q '"animSpeed", 150' "$IME" || fail11 "snappy anim default missing"
+grep -q '"animSpeed", 200' "$IME" || fail11 "snappy anim default missing"
 grep -q '"longDelay",300' "$IME" || grep -q '"longDelay", 300' "$IME" || fail11 "snappy hold default missing"
 # every SETTINGS section exists in the catalog, no orphan/dupe keys
 python3 - <<'PYEOF' || fail11 "settings category audit"
@@ -200,3 +200,17 @@ print(f"settings audit: {len(settings)} settings, {len(sections)} sections, orph
 sys.exit(1 if orphans or dupes else 0)
 PYEOF
 echo "ok - static audit: v0.18.4 corrections/presets/emails/categories/icon"
+
+# --- v0.18.5 static audit: poppins regular + lag hunt ---
+fail12(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'poppins_regular' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail12 "poppins regular missing"
+[ ! -f app/src/main/assets/fonts/poppins_medium.ttf ] || fail12 "medium font still bundled"
+grep -q 'invalidateColors' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail12 "colors cache missing"
+grep -q 'cfgDirty' "$IME" || fail12 "config cache missing"
+grep -q 'keyInClip' "$IME" || fail12 "clip-skip draw missing"
+grep -q 'fitLabel' "$IME" || fail12 "label fit cache missing"
+grep -q 'deferLearn' "$IME" || fail12 "deferred learning missing"
+grep -q 'prefVersion' "$IME" || fail12 "cheap suggestion stamp missing"
+grep -q 'Choreographer' "$IME" || fail12 "vsync anim ticker missing"
+grep -q 'volatile boolean enabled' app/src/main/java/com/sleekkeyboard/app/TypingTools.java || fail12 "diag gate missing"
+echo "ok - static audit: v0.18.5 poppins regular + lag hunt"

@@ -1,9 +1,37 @@
-# sleekboard v0.18.4
+# sleekboard v0.18.5
 yeah it's a keyboard. gboard vibes, my code tho. phantom violet amoled
 default, pink is just a tiny accent, don't start.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.18.5 — snappy like gboard, poppins regular:
+- poppins regular everywhere by default (hub + board): medium
+  emphasis weight retired and its font file dropped (~150k
+  smaller); hierarchy via size/color. ascii-art spacebar labels
+  stay monospace for alignment.
+- lag hunt, hot paths only: suggestion stamp no longer hashes
+  userDict/bigrams/savedEmails, reads ~15 prefs, or does a
+  getTextBeforeCursor(96) IPC on every draw/animation frame
+  (version counters instead; email fragment read once on cache
+  miss). theme/monet colors cached (wallpaper picked up on
+  reopen), keyboard config snapshot cached until a pref changes,
+  sharedprefs + vibrator/audio cached, typeface preloaded.
+- drawing: partial invalidates clip-skip untouched keys (press
+  anim / spacebar preset / strip no longer draw all ~45 keys),
+  label measure/fit cached per key, fontmetrics reused, hit-test
+  allocation-free, move events only hit-test when glide can use
+  it, glide trail sampled/capped.
+- touch/commit: two-thumb rollover wait 45ms -> ~16ms max,
+  press animation default 150% (146ms) -> 200% (110ms, explicit
+  slider values kept) on a vsync choreographer ticker,
+  learning/bigram writes deferred+coalesced off the space
+  commit (flushed on hide), backspace inside a word updates
+  local state instead of re-reading the field, smart-punct
+  field read only for punct that needs it, diagnostics logging
+  off unless a dev toggle is on.
+- installs over v0.18.4, same signer, settings/dictionary/
+  emails stay, no internet.
 
 new in v0.18.4 — corrections that actually correct:
 - autocorrect perfection: dictionary 1.1k -> 3,759 deduped words

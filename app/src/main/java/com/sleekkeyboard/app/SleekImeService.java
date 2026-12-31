@@ -75,6 +75,40 @@ public class SleekImeService extends InputMethodService {
     final Handler mainHandler = new Handler(Looper.getMainLooper());
     List<String> suggCache = null;
     String suggCacheStamp = "";
+    // Cheap cache invalidation: prefVersion bumps on ANY pref write
+    // (listener below), fieldVersion on any word-state change. The
+    // suggestion stamp used to hash the whole dictionary/bigram/email
+    // strings and do a getTextBeforeCursor IPC on every draw frame.
+    volatile int prefVersion = 0;
+    int fieldVersion = 0;
+    boolean cachedSensitive = false;
+    boolean cachedNoLearning = false;
+    Vibrator cachedVibrator = null;
+    android.media.AudioManager cachedAudio = null;
+    // Learning/bigram/email writes are deferred off the space-commit
+    // path (parse + serialize + apply() x3 used to block the frame
+    // that should show the committed word). Coalesced, flushed on hide.
+    final java.util.ArrayList<Runnable> pendingLearn = new java.util.ArrayList<>();
+    boolean learnScheduled = false;
+    void deferLearn(Runnable r) {
+        pendingLearn.add(r);
+        if (learnScheduled) return;
+        learnScheduled = true;
+        mainHandler.postDelayed(() -> {
+            learnScheduled = false;
+            java.util.ArrayList<Runnable> run =
+                new java.util.ArrayList<>(pendingLearn);
+            pendingLearn.clear();
+            for (Runnable x : run) { try { x.run(); } catch (Exception ignored) {} }
+        }, 300);
+    }
+    void flushLearn() {
+        if (pendingLearn.isEmpty()) return;
+        java.util.ArrayList<Runnable> run =
+            new java.util.ArrayList<>(pendingLearn);
+        pendingLearn.clear();
+        for (Runnable x : run) { try { x.run(); } catch (Exception ignored) {} }
+    }
     SpeechRecognizer recognizer;
     ClipboardManager clipboard;
     ClipboardManager.OnPrimaryClipChangedListener clipListener;
@@ -105,6 +139,13 @@ public class SleekImeService extends InputMethodService {
 
     @Override public void onCreate() {
         super.onCreate();
+        Prefs.preloadTypeface(this);
+        TypingTools.Diag.enabled = Prefs.b(this, "dev_typing_debug", false)
+            || Prefs.b(this, "dev_frame_stats", false);
+        try { cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); }
+        catch (Exception ignored) {}
+        try { cachedAudio = (android.media.AudioManager)
+            getSystemService(Context.AUDIO_SERVICE); } catch (Exception ignored) {}
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         clipListener = new ClipboardManager.OnPrimaryClipChangedListener() {
             @Override public void onPrimaryClipChanged() {
@@ -120,7 +161,10 @@ public class SleekImeService extends InputMethodService {
         // reopen it. Only appearance/layout keys refresh; position prefs
         // themselves are never rewritten by an appearance change.
         prefListener = (sp, key) -> {
+            prefVersion++;
+            if (view != null) view.cfgDirty = true;
             if (!appearanceOrLayoutKey(key)) return;
+            Prefs.invalidateColors();
             if (rootView != null) rootView.setBackgroundColor(Prefs.colors(this)[0]);
             applyNavWindowStyle();
             if (view != null) view.refresh();
@@ -300,10 +344,12 @@ public class SleekImeService extends InputMethodService {
             try { rootView.requestApplyInsets(); } catch (Throwable ignored) {}
         }
         refreshQuickPaste(false);
-        if (view != null) view.cancelTransientState();
+        Prefs.invalidateColors();
+        if (view != null) { view.cfgDirty = true; view.cancelTransientState(); }
         if (view != null) view.refresh();
     }
     @Override public void onWindowHidden() {
+        flushLearn();
         // No animation ticker, pressed key, glide or repeat may outlive
         // the window: that was idle battery drain plus a stale pressed
         // key waiting on the next open.
@@ -336,6 +382,10 @@ public class SleekImeService extends InputMethodService {
         }
         lastCorrected = null; lastOriginal = null; suppressWord = null;
         sentenceStart = true;
+        cachedSensitive = computeSensitive(info);
+        cachedNoLearning = info != null
+            && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        fieldVersion++;
         // Keep autofill chips when the same field restarts (rotation/refocus);
         // the platform does not always resend them. Clear on a field change.
         String editorKey = info == null ? "" : (info.packageName + ":" + info.fieldId + ":" + info.inputType);
@@ -357,6 +407,7 @@ public class SleekImeService extends InputMethodService {
             InputConnection c = ic();
             CharSequence before = c != null ? c.getTextBeforeCursor(96, 0) : null;
             if (before == null || before.length() == 0) {
+                if (!currentWord.isEmpty() || !prevWord.isEmpty()) fieldVersion++;
                 currentWord = ""; currentWordTyped = ""; prevWord = ""; sentenceStart = true;
                 if (flag("patch_autocap", true) && !sensitiveField()) shift = true;
                 return;
@@ -382,6 +433,7 @@ public class SleekImeService extends InputMethodService {
                 sentenceStart = t.isEmpty() || t.endsWith(".") || t.endsWith("!") || t.endsWith("?");
                 if (sentenceStart && flag("patch_autocap", true) && !sensitiveField()) shift = true;
             }
+            fieldVersion++;
         } catch (Exception ignored) {}
     }
     void syncSoon() {
@@ -499,9 +551,9 @@ public class SleekImeService extends InputMethodService {
 
     // Fields where autocorrect/suggestions/learning must stay out:
     // passwords, email, URLs, numbers, and no-suggestions fields.
-    boolean sensitiveField() {
+    boolean sensitiveField() { return cachedSensitive; }
+    boolean computeSensitive(EditorInfo ei) {
         try {
-            EditorInfo ei = getCurrentInputEditorInfo();
             if (ei == null) return false;
             int type = ei.inputType;
             if ((type & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return true;
@@ -532,12 +584,7 @@ public class SleekImeService extends InputMethodService {
     }
 
     boolean learningBlocked() {
-        if (sensitiveField() || incognito()) return true;
-        try {
-            EditorInfo ei = getCurrentInputEditorInfo();
-            return ei != null
-                    && (ei.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
-        } catch (Exception e) { return false; }
+        return sensitiveField() || incognito() || cachedNoLearning;
     }
 
     // ---------- clipboard history (local only, capped) ----------
@@ -753,7 +800,8 @@ public class SleekImeService extends InputMethodService {
                 && currentWord.length() >= 1 && !currentWord.startsWith(";")) {
             if (autocorrectCommit(s, wasShift)) return;
         }
-        if (flag("patch_smart_punct", true) && !sensitiveField()) {
+        if (flag("patch_smart_punct", true) && !sensitiveField()
+                && (s.equals("\"") || s.equals("'") || s.equals("-") || s.equals("."))) {
             try {
                 CharSequence b4 = c.getTextBeforeCursor(2, 0);
                 String bb = b4 == null ? "" : b4.toString();
@@ -782,7 +830,8 @@ public class SleekImeService extends InputMethodService {
                 && currentWord.matches("[0-9.]+")) currentWord += s; // calculator / decimal
         else if (s.length() > 1) syncFromField(); // paste, voice, emoji, snippet
         else currentWord = "";
-        if (view != null) view.invalidate();
+        fieldVersion++;
+        if (view != null) view.invalidateToolbar();
     }
     void deleteOne() {
         InputConnection c = ic(); if (c == null) return;
@@ -805,12 +854,30 @@ public class SleekImeService extends InputMethodService {
         }
         if(!currentWord.isEmpty())wordEdits++;
         CharSequence sel = c.getSelectedText(0);
-        if (sel != null && sel.length() > 0) c.commitText("", 1);
-        else c.deleteSurroundingText(1, 0);
-        // Resync from the field: backspacing into the previous word used
-        // to leave currentWord empty and suggestions/autocorrect dead.
-        syncFromField();
-        if (view != null) view.invalidate();
+        if (sel != null && sel.length() > 0) {
+            c.commitText("", 1);
+            syncFromField();
+        } else {
+            c.deleteSurroundingText(1, 0);
+            if (currentWord.length() > 1) {
+                // Inside the word being typed: local state is exact,
+                // no getTextBeforeCursor IPC per backspace (Gboard
+                // tracks the composing word locally too).
+                currentWord = currentWord.substring(0, currentWord.length() - 1);
+                if (currentWordTyped.length() > 0)
+                    currentWordTyped = currentWordTyped.substring(
+                        0, currentWordTyped.length() - 1);
+                fieldVersion++;
+            } else if (currentWord.length() == 1) {
+                currentWord = ""; currentWordTyped = "";
+                fieldVersion++;
+            } else {
+                // Deleting a separator / into the previous word:
+                // resync so suggestions/autocorrect stay alive.
+                syncFromField();
+            }
+        }
+        if (view != null) view.invalidateToolbar();
     }
     // Batched delete for held backspace: one IPC per tick, no field
     // resync per character (that was the jank). Caller syncs on release.
@@ -835,7 +902,7 @@ public class SleekImeService extends InputMethodService {
         while (i > 0 && b.charAt(i - 1) != ' ' && b.charAt(i - 1) != '\n') i--;
         c.deleteSurroundingText(b.length() - i, 0);
         syncFromField();
-        if (view != null) view.invalidate();
+        if (view != null) view.invalidateToolbar();
     }
     void enter() {
         InputConnection c = ic(); if (c == null) return;
@@ -850,8 +917,9 @@ public class SleekImeService extends InputMethodService {
             c.commitText("\n", 1);
         }
         currentWord = ""; prevWord = ""; sentenceStart = true;
+        fieldVersion++;
         if (flag("patch_autocap", true) && !sensitiveField()) shift = true;
-        if (view != null) view.invalidate();
+        if (view != null) view.invalidateToolbar();
     }
     void editAction(int id) {
         InputConnection c = ic(); if (c == null) return;
@@ -884,13 +952,19 @@ public class SleekImeService extends InputMethodService {
     // ---------- autocorrect (offline, original) ----------
     static final java.util.Map<String,String> FIXES = TypingTools.FIXES;
     static final java.util.Set<String> DICT_SET = new java.util.HashSet<>(java.util.Arrays.asList(DICT));
+    String userDictRawCache = null;
+    java.util.Map<String,Integer> userDictCache = null;
     java.util.Map<String,Integer> userDict() {
-        java.util.Map<String,Integer> m = new java.util.HashMap<>();
         String raw = Prefs.sp(this).getString("userDict", "");
+        if (userDictCache != null && raw != null && raw.equals(userDictRawCache))
+            return new java.util.HashMap<>(userDictCache);
+        java.util.Map<String,Integer> m = new java.util.HashMap<>();
         if (raw != null && !raw.isEmpty()) for (String e : raw.split(",")) {
             int i = e.lastIndexOf(':');
             if (i > 0) try { m.put(e.substring(0, i), Integer.parseInt(e.substring(i + 1))); } catch (Exception ignored) {}
         }
+        userDictRawCache = raw;
+        userDictCache = new java.util.HashMap<>(m);
         return m;
     }
     long learnedAt(String w){
@@ -1120,8 +1194,7 @@ public class SleekImeService extends InputMethodService {
     String rankedCacheKey = null;
     List<TypingTools.Candidate> rankedCache = null;
     void ensureContextSets() {
-        String raw = Prefs.sp(this).getString("bigrams", "");
-        String key = prevWord + "|" + (raw == null ? 0 : raw.hashCode());
+        String key = prevWord + "|" + prefVersion;
         if (!key.equals(ctxCacheKey)) {
             ctxCacheKey = key;
             ctxLearned = prevWord == null || prevWord.isEmpty()
@@ -1134,11 +1207,8 @@ public class SleekImeService extends InputMethodService {
     List<TypingTools.Candidate> rankedFor(String w) {
         if (w == null) return new ArrayList<>();
         String lw = w.toLowerCase().replace('\u2019', '\'');
-        String udRaw = Prefs.sp(this).getString("userDict", "");
         String key = lw + "|" + prevWord + "|" + suppressWord + "|"
-            + (udRaw == null ? 0 : udRaw.hashCode()) + "|"
-            + Prefs.sp(this).getString("blockedWords", "").hashCode() + "|"
-            + flag("patch_expand", true);
+            + prefVersion;
         if (key.equals(rankedCacheKey) && rankedCache != null) return rankedCache;
         ensureContextSets();
         java.util.Map<String,Integer> ud = userDict();
@@ -1326,8 +1396,8 @@ public class SleekImeService extends InputMethodService {
         InputConnection c = ic(); if (c == null) return false;
         String prevBefore = prevWord;
         if (fixed == null) {
-            learnWord(w);
-            recordBigram(prevBefore, w);
+            final String lw2 = w, pb2 = prevBefore;
+            deferLearn(() -> { learnWord(lw2); recordBigram(pb2, lw2); });
             if (w.equals(suppressWord)) suppressWord = null;
             prevWord = w; wordEdits=0;
             return false;
@@ -1351,13 +1421,15 @@ public class SleekImeService extends InputMethodService {
         c.beginBatchEdit(); try{c.deleteSurroundingText(w.length(), 0); c.commitText(out + ending, 1);}finally{c.endBatchEdit();} if(ending.equals(" ")){TypingTools.Diag.spaceCommit("autocorrect "+w+"->"+out); lastSpaceAt=System.currentTimeMillis(); lastWasCorrection=true;} TypingTools.Diag.log("correction "+w+" -> "+out+" ending=["+ending+"]");
         lastOriginal = w; lastCorrected = out; lastEnding = ending;
         String[] outParts = out.toLowerCase().split(" ");
-        recordBigram(prevBefore, outParts[0]);
+        final String pb3 = prevBefore, op0 = outParts[0];
+        deferLearn(() -> recordBigram(pb3, op0));
         prevWord = outParts[outParts.length - 1];
         currentWord = ""; wordEdits=0;
         suppressWord = null;
         sentenceStart = ending.equals(".") || ending.equals("!") || ending.equals("?");
         if (flag("patch_autocap", true) && (ending.equals(".") || ending.equals("!") || ending.equals("?"))) shift = true;
-        if (view != null) { view.build(); view.invalidate(); }
+        fieldVersion++;
+        if (view != null) view.invalidateToolbarAndBottom();
         return true;
     }
     static final java.util.Map<String,String[]> NEXT_WORD = new java.util.HashMap<>();
@@ -1464,24 +1536,16 @@ public class SleekImeService extends InputMethodService {
     static final String QUICK_PASTE = "\u0002paste";
     int suggCount() { return SettingsCatalog.clampSuggCount(Prefs.i(this, "suggCount", 3)); }
     List<String> suggestions() {
-        // Cached: drawKey asks per pill per frame, and the uncached version
-        // re-parsed the user dictionary and re-ran edit distance every time.
-        String udRaw = Prefs.sp(this).getString("userDict", "");
-        String bgRaw = Prefs.sp(this).getString("bigrams", "");
-        String emailFrag = sensitiveField() ? "" : emailFragmentFromField();
-        String stamp = currentWord + "|" + currentWordTyped + "|" + emailFrag + "|" + prevWord + "|" + sentenceStart + "|"
-                + Prefs.sp(this).getString("savedEmails", "").hashCode() + "|"
-                + flag("patch_learn_emails", true) + "|"
-                + (quickPasteValid() ? quickPasteText.hashCode() : 0) + "|"
-                + sensitiveField() + "|" + incognito() + "|"
-                + (udRaw == null ? 0 : udRaw.hashCode()) + "|"
-                + (bgRaw == null ? 0 : bgRaw.hashCode()) + "|"
-                + Prefs.suggestions(this) + "|" + flag("patch_prediction", true)
-                + "|" + flag("patch_autocorrect", true) + "|" + flag("patch_typed_word", true)
-                + "|" + flag("patch_expand", true) + "|" + flag("patch_grammar", true)
-                + "|" + flag("patch_calculator", true) + "|" + flag("patch_emoji_predict", true)
-                + "|" + flag("patch_per_app", true) + "|" + flag("patch_quick_paste", true)
-                + "|" + flag("patch_correct_on_space", true) + "|" + flag("patch_auto_protect", true);
+        // Cached with a cheap stamp. The old stamp hashed the whole
+        // userDict/bigrams/savedEmails strings, read ~15 prefs, and
+        // did a getTextBeforeCursor(96) IPC (email fragment) on EVERY
+        // draw frame -- including every 16ms animation tick. Now:
+        // word state + version counters only. Email fragment is read
+        // once inside computeSuggestions, only on a cache miss.
+        String stamp = currentWord + "|" + currentWordTyped + "|" + prevWord
+                + "|" + sentenceStart + "|" + fieldVersion + "|" + prefVersion
+                + "|" + (quickPasteValid() ? quickPasteAt : 0)
+                + "|" + cachedSensitive;
         if (suggCache != null && stamp.equals(suggCacheStamp)) return suggCache;
         List<String> out = computeSuggestions();
         if (Prefs.b(this, "dev_typing_debug", false)) {
@@ -1813,10 +1877,10 @@ public class SleekImeService extends InputMethodService {
         if (imm != null) imm.showInputMethodPicker();
     }
     void buzz() {
-        if(flag("patch_sound",false))try{android.media.AudioManager am=(android.media.AudioManager)getSystemService(Context.AUDIO_SERVICE);if(am!=null)am.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, Math.max(0,Math.min(100,Prefs.i(this,"soundVolume",50)))/100f);}catch(Exception ignored){}
+        if(flag("patch_sound",false))try{if(cachedAudio!=null)cachedAudio.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, Math.max(0,Math.min(100,Prefs.i(this,"soundVolume",50)))/100f);}catch(Exception ignored){}
         if (!Prefs.vibrate(this)) return;
         try {
-            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator v = cachedVibrator;
             if (v == null) return;
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(10, Math.max(1,Math.min(255,Prefs.i(this,"vibIntensity",120)))));
             else v.vibrate(10);
@@ -1826,6 +1890,9 @@ public class SleekImeService extends InputMethodService {
     // ================= Keyboard view =================
     static class Key {
         String label, sub, id, data; float w = 1f; RectF rect = new RectF();
+        // Cached label fit: measureText loop ran per key per frame.
+        String fitLabel = null; float fitSize = -1, fitWidth = -1;
+        String fitOut = null; float fitOutSize = -1;
         Key(String label, String id) { this.label = label; this.id = id; }
         Key(String label, String id, float w) { this.label = label; this.id = id; this.w = w; }
         Key sub(String s) { sub = s; return this; }
@@ -1894,6 +1961,7 @@ public class SleekImeService extends InputMethodService {
         final java.util.ArrayList<Anim> anims = new java.util.ArrayList<>();
         boolean animRunning = false;
         final Rect dirtyRect = new Rect();
+        final Paint.FontMetrics fmReuse = new Paint.FontMetrics();
         final RectF scratch = new RectF(), scratch2 = new RectF();
         final Path scratchPath = new Path();
         android.graphics.LinearGradient gradCache = null;
@@ -1905,26 +1973,81 @@ public class SleekImeService extends InputMethodService {
         boolean cfgAnimOn = true, cfgAnimToolbar = true, cfgAnimRelease = true;
         int[] cfgPalette = Prefs.ANIM_PALETTES[0];
         int cfgRainbow = 0;
+        // Config is refreshed only when a pref changes (cfgDirty via
+        // the pref listener / window show), not re-read from
+        // SharedPreferences on every draw + animation tick.
+        boolean cfgDirty = true;
+        long cfgAnimDur = 110;
+        boolean cfgUpperLabels = false, cfgHideAccents = false;
+        boolean cfgBorders = false, cfg3d = false, cfgPopup = true;
+        boolean cfgRoundedPanel = true, cfgSpaceLogo = true;
+        boolean cfgDevStats = false, cfgDevSafe = false;
+        boolean cfgPartial = true, cfgMultiAnim = true;
+        int cfgBorderWidth = 1, cfgSpaceMode = 0, cfgSpacePreset = 0;
+        int cfgSpaceColorMode = 0, cfgSpaceColor = 0xFFFF5CA8;
+        int cfgSpaceOpacity = 100, cfgSpaceSize = 100, cfgEmojiSize = 100;
+        int cfgKeyText = 94, cfgGap = 3, cfgCorner = 10, cfgGlow = 30;
+        boolean cfgKeyShape = true, cfgOneHandOn = true;
+        int cfgOneHand = 0, cfgKbWidth = 100, cfgLandWidth = 100;
+        int cfgFloatWidth = 88, cfgSplitGap = 48, cfgSpaceWidth = 100;
+        boolean cfgFloating = false, cfgSplit = false;
         void snapshotAnimConfig(int[] col) {
-            cfgStyle = Math.max(0, Math.min(22, Prefs.i(getContext(), "animStyle", 0)));
+            if (!cfgDirty) return;
+            cfgDirty = false;
+            Context c = getContext();
+            cfgStyle = Math.max(0, Math.min(22, Prefs.i(c, "animStyle", 0)));
             cfgAnimOn = flag("patch_key_anim", true) && cfgStyle != 12;
             cfgAnimToolbar = flag("patch_anim_toolbar", true);
             cfgAnimRelease = flag("patch_anim_release", true);
-            cfgColorMode = Math.max(0, Math.min(3, Prefs.i(getContext(), "animColorMode", 0)));
-            cfgAnimColor = Prefs.i(getContext(), "animColor", 0xFFA78BFA);
-            cfgIntensity = Math.max(0, Math.min(200, Prefs.i(getContext(), "animIntensity", 100))) / 100f;
-            cfgAnimGlow = Math.max(0, Math.min(200, Prefs.i(getContext(), "animGlow", 100))) / 100f;
+            cfgColorMode = Math.max(0, Math.min(3, Prefs.i(c, "animColorMode", 0)));
+            cfgAnimColor = Prefs.i(c, "animColor", 0xFFA78BFA);
+            cfgIntensity = Math.max(0, Math.min(200, Prefs.i(c, "animIntensity", 100))) / 100f;
+            cfgAnimGlow = Math.max(0, Math.min(200, Prefs.i(c, "animGlow", 100))) / 100f;
             int pal = Math.max(0, Math.min(Prefs.ANIM_PALETTES.length - 1,
-                    Prefs.i(getContext(), "animPalette", 0)));
+                    Prefs.i(c, "animPalette", 0)));
             cfgPalette = Prefs.ANIM_PALETTES[pal];
-            cfgRainbow = AppearanceTools.hsv(
-                    (System.currentTimeMillis() / 6f) % 360f, 0.75f, 1f);
+            // Snappier default press: 200% = 110ms (was 150% = 146ms).
+            // An explicitly set slider value is still honored.
+            cfgAnimDur = AppearanceTools.animDurationMs(Prefs.i(c, "animSpeed", 200));
+            cfgUpperLabels = flag("patch_upper_labels", false);
+            cfgHideAccents = flag("patch_hide_accents", false);
+            cfgBorders = flag("patch_borders", false);
+            cfgBorderWidth = Prefs.i(c, "borderWidth", 1);
+            cfg3d = flag("patch_3d_keys", false);
+            cfgPopup = flag("patch_popup", true);
+            cfgRoundedPanel = flag("patch_rounded_panel", true);
+            cfgSpaceLogo = flag("patch_space_logo", true);
+            cfgDevStats = Prefs.b(c, "dev_frame_stats", false);
+            cfgDevSafe = Prefs.b(c, "dev_safe_mode", false);
+            cfgPartial = Prefs.b(c, "dev_partial_repaint", true);
+            cfgMultiAnim = Prefs.b(c, "dev_multi_anim", true);
+            cfgSpaceMode = Prefs.i(c, "spaceMode", 0);
+            cfgSpacePreset = AppearanceTools.clampSpacePreset(Prefs.i(c, "spacePreset", 0));
+            cfgSpaceColorMode = Math.max(0, Math.min(3, Prefs.i(c, "spaceColorMode", 0)));
+            cfgSpaceColor = Prefs.i(c, "spaceColor", 0xFFFF5CA8);
+            cfgSpaceOpacity = Prefs.i(c, "spaceOpacity", 100);
+            cfgSpaceSize = Prefs.i(c, "spaceSize", 100);
+            cfgEmojiSize = Prefs.i(c, "emojiSize", 100);
+            cfgKeyText = Prefs.keyText(c);
+            cfgGap = Prefs.gap(c);
+            cfgKeyShape = flag("patch_key_shape", true);
+            cfgCorner = Prefs.corner(c);
+            cfgGlow = Prefs.glow(c);
+            cfgOneHandOn = flag("patch_onehand", true);
+            cfgOneHand = Prefs.i(c, "oneHand", 0);
+            cfgFloating = flag("patch_floating", false);
+            cfgFloatWidth = Prefs.i(c, "floatWidth", 88);
+            cfgKbWidth = Prefs.i(c, "kbWidthPct", 100);
+            cfgLandWidth = Prefs.i(c, "landWidth", 100);
+            cfgSplit = flag("patch_split", false);
+            cfgSplitGap = Prefs.i(c, "splitGap", 48);
+            cfgSpaceWidth = Prefs.i(c, "spaceWidth", 100);
+            TypingTools.Diag.enabled = Prefs.b(c, "dev_typing_debug", false)
+                || cfgDevStats;
         }
         int animStyle() { return cfgStyle; }
         int animStep = 0;
-        long animDuration() {
-            return AppearanceTools.animDurationMs(Prefs.i(getContext(), "animSpeed", 150));
-        }
+        long animDuration() { return cfgAnimDur; }
         Anim animFor(Key k) {
             for (Anim a : anims) if (a.id.equals(k.id)) return a;
             return null;
@@ -1966,7 +2089,7 @@ public class SleekImeService extends InputMethodService {
             boolean isTb = toolbar.contains(k) || toolbar2.contains(k);
             if (isTb && !cfgAnimToolbar) return;
             animStep++;
-            if (!Prefs.b(getContext(), "dev_multi_anim", true)) anims.clear();
+            if (!cfgMultiAnim) anims.clear();
             Anim a = animFor(k);
             if (a == null) {
                 if (anims.size() >= 8) anims.remove(0);
@@ -1993,14 +2116,20 @@ public class SleekImeService extends InputMethodService {
         final Runnable animTicker = new Runnable() {
             public void run() { tickAnims(); }
         };
+        final android.view.Choreographer.FrameCallback animFrame =
+            new android.view.Choreographer.FrameCallback() {
+                public void doFrame(long frameTimeNanos) { tickAnims(); }
+            };
         void startAnimTicker() {
             if (anims.isEmpty()) return;
-            // One ticker chain ever: re-posting replaces any pending
-            // tick, so a removed callback can never strand animRunning
-            // true with anims frozen on screen.
-            handler.removeCallbacks(animTicker);
+            // One ticker chain ever, vsync-aligned like Gboard:
+            // re-posting replaces any pending frame, so a removed
+            // callback can never strand animRunning true.
+            android.view.Choreographer.getInstance()
+                .removeFrameCallback(animFrame);
             animRunning = true;
-            handler.post(animTicker);
+            android.view.Choreographer.getInstance()
+                .postFrameCallback(animFrame);
         }
         void tickAnims() {
             {
@@ -2025,11 +2154,12 @@ public class SleekImeService extends InputMethodService {
                     }
                     if (!dirtyRect.isEmpty()) {
                         devTickerInvalidates++;
-                        if (Prefs.b(getContext(), "dev_partial_repaint", true))
-                            invalidate(dirtyRect);
+                        if (cfgPartial) invalidate(dirtyRect);
                         else invalidate();
                     }
-                    if (!anims.isEmpty()) handler.postDelayed(animTicker, 16);
+                    if (!anims.isEmpty())
+                        android.view.Choreographer.getInstance()
+                            .postFrameCallback(animFrame);
                     else animRunning = false;
             }
         }
@@ -2088,13 +2218,10 @@ public class SleekImeService extends InputMethodService {
                     .spacePresetIntervalMs(spacePreset()));
             }
         };
-        int spacePreset() {
-            return AppearanceTools.clampSpacePreset(
-                Prefs.i(getContext(), "spacePreset", 0));
-        }
+        int spacePreset() { snapshotAnimConfig(null); return cfgSpacePreset; }
         boolean spacePresetAnimated() {
-            return flag("patch_space_logo", true)
-                && Prefs.i(getContext(), "spaceMode", 0) == 5
+            snapshotAnimConfig(null);
+            return cfgSpaceLogo && cfgSpaceMode == 5
                 && flag("patch_space_anim", true);
         }
         void startSpaceTicker() {
@@ -2110,7 +2237,8 @@ public class SleekImeService extends InputMethodService {
             spaceAnimStart = 0;
         }
         String spaceDisplayLabel() {
-            if (Prefs.i(getContext(), "spaceMode", 0) != 5)
+            snapshotAnimConfig(null);
+            if (cfgSpaceMode != 5)
                 return Prefs.spaceLabel(getContext());
             boolean animated = spacePresetAnimated();
             long elapsed = animated && spaceAnimStart > 0
@@ -2125,6 +2253,8 @@ public class SleekImeService extends InputMethodService {
             gliding = false; glidePath = ""; glidePts.clear();
             extraPointers.clear(); pointerDownAt.clear(); pointerKeys.clear(); pendingTaps.clear();
             anims.clear(); animRunning = false; previewNear = true;
+            android.view.Choreographer.getInstance()
+                .removeFrameCallback(animFrame);
             handler.removeCallbacksAndMessages(null);
             invalidate();
         }
@@ -2969,7 +3099,8 @@ public class SleekImeService extends InputMethodService {
             if (k.id.equals("space")) return spaceDisplayLabel();
             if (mode == MODE_ALPHA && k.id.startsWith("char:") && k.label.length() == 1
                     && Character.isLetter(k.label.charAt(0))) {
-                return (shift || caps || flag("patch_upper_labels", false))
+                snapshotAnimConfig(null);
+                return (shift || caps || cfgUpperLabels)
                         ? k.label.toUpperCase() : k.label;
             }
             return k.label;
@@ -2981,18 +3112,18 @@ public class SleekImeService extends InputMethodService {
             if (rows.isEmpty()) build();
             int[] col = Prefs.colors(getContext());
             snapshotAnimConfig(col);
-            boolean devStats = Prefs.b(getContext(), "dev_frame_stats", false);
-            boolean devSafe = Prefs.b(getContext(), "dev_safe_mode", false);
+            boolean devStats = cfgDevStats;
+            boolean devSafe = cfgDevSafe;
             if (devSafe) cfgAnimOn = false;
             p.setTypeface(Prefs.typeface(getContext(), false));
             canvas.drawColor(col[0]);
-            float gap = dp(Prefs.gap(getContext()));
-            float corner = dp(flag("patch_key_shape",true)?Prefs.corner(getContext()):4);
-            float glow = Prefs.glow(getContext()) / 100f;
+            float gap = dp(cfgGap);
+            float corner = dp(cfgKeyShape ? cfgCorner : 4);
+            float glow = cfgGlow / 100f;
             float W = getWidth(), H = getHeight();
             float toolbarH = dp(44);
             float bottomPad = effectiveBottomPadPx();
-            int oh = flag("patch_onehand",true) ? Prefs.i(getContext(), "oneHand", 0) : 0;
+            int oh = cfgOneHandOn ? cfgOneHand : 0;
             // Landscape button bar / cutout side reserve; gesture
             // back-swipe edges never shrink the keyboard.
             float sideL = NavTools.sideReservePx(NavTools.lastSnapshot,
@@ -3001,25 +3132,24 @@ public class SleekImeService extends InputMethodService {
                     navOverride(), false);
             float kbLeft = sideL + (oh == 2 ? (W - sideL - sideR) * 0.22f : 0f);
             float kbRight = W - sideR - (oh == 1 ? (W - sideL - sideR) * 0.22f : 0f);
-            if (flag("patch_floating",false)) {
-                float fw = Math.max(60, Math.min(100, Prefs.i(getContext(), "floatWidth", 88))) / 100f;
+            if (cfgFloating) {
+                float fw = Math.max(60, Math.min(100, cfgFloatWidth)) / 100f;
                 float usedW = (kbRight - kbLeft) * fw, midW = (kbLeft + kbRight) / 2;
                 kbLeft = midW - usedW / 2; kbRight = midW + usedW / 2;
             }
             {
-                float kw = Math.max(55, Math.min(100,
-                        Prefs.i(getContext(), "kbWidthPct", 100))) / 100f;
+                float kw = Math.max(55, Math.min(100, cfgKbWidth)) / 100f;
                 if (kw < 1f) {
                     float usedW = (kbRight - kbLeft) * kw, midW = (kbLeft + kbRight) / 2;
                     kbLeft = midW - usedW / 2; kbRight = midW + usedW / 2;
                 }
             }
             if (W > H) {
-                float lw = Math.max(60, Math.min(100, Prefs.i(getContext(), "landWidth", 100))) / 100f;
+                float lw = Math.max(60, Math.min(100, cfgLandWidth)) / 100f;
                 float used = (kbRight - kbLeft) * lw, mid = (kbLeft + kbRight) / 2;
                 kbLeft = mid - used / 2; kbRight = mid + used / 2;
             }
-            if (flag("patch_rounded_panel", true)) {
+            if (cfgRoundedPanel) {
                 p.setStyle(Paint.Style.FILL); p.setColor(col[1]);
                 p.setAlpha(Math.min(90, AppearanceTools.alphaOf(col[1])));
                 scratch.set(kbLeft + dp(2), dp(2), kbRight - dp(2), H - dp(2));
@@ -3034,9 +3164,9 @@ public class SleekImeService extends InputMethodService {
             String sig = (int) W + "x" + (int) H + "|" + mode + "|" + rows.size()
                     + "|" + toolbar.size() + "|" + toolbar2.size()
                     + "|" + gap + "|" + bottomPad + "|" + kbLeft + "|" + kbRight
-                    + "|" + Prefs.i(getContext(), "spaceWidth", 100)
-                    + "|" + flag("patch_split", false)
-                    + "|" + Prefs.i(getContext(), "splitGap", 48);
+                    + "|" + cfgSpaceWidth
+                    + "|" + cfgSplit
+                    + "|" + cfgSplitGap;
             boolean needLayout = !sig.equals(layoutSig);
             if (needLayout) {
                 layoutSig = sig;
@@ -3050,9 +3180,9 @@ public class SleekImeService extends InputMethodService {
                     float y = rowsTop0 + r * rowH0;
                     List<Key> row = rows.get(r);
                     float inset = (mode == MODE_ALPHA && row.size() == 9) ? kbW * 0.045f : gap;
-                    if (flag("patch_split",false) && mode == MODE_ALPHA && row.size() > 4) {
+                    if (cfgSplit && mode == MODE_ALPHA && row.size() > 4) {
                         float mid = (kbLeft + kbRight) / 2;
-                        float sg = dp(Prefs.i(getContext(),"splitGap",48)) / 2;
+                        float sg = dp(cfgSplitGap) / 2;
                         int half = row.size() / 2;
                         layoutRow(row.subList(0,half), kbLeft+inset, y+gap/2, mid-sg, y+rowH0-gap/2, gap);
                         layoutRow(row.subList(half,row.size()), mid+sg, y+gap/2, kbRight-inset, y+rowH0-gap/2, gap);
@@ -3068,12 +3198,21 @@ public class SleekImeService extends InputMethodService {
                 for(Key k:toolbar2)lastRectById.put(k.id,new RectF(k.rect));
                 for(List<Key> row:rows)for(Key k:row)lastRectById.put(k.id,new RectF(k.rect));
             }
-            for (Key k : toolbar) drawKey(canvas, k, col, corner, glow, true);
-            for (Key k : toolbar2) drawKey(canvas, k, col, corner, glow, true);
+            // Partial invalidates (press anim, spacebar preset,
+            // suggestion strip) used to still iterate + draw every
+            // key; the GPU clipped, the CPU did not. Skip keys
+            // outside the clip bounds (pad for halo/preview bleed).
+            canvas.getClipBounds(clipRect);
+            float clipPad = dp(40);
+            for (Key k : toolbar)
+                if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
+            for (Key k : toolbar2)
+                if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
             for (List<Key> row : rows)
-                for (Key k : row) drawKey(canvas, k, col, corner, glow, false);
+                for (Key k : row)
+                    if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, false);
             Key previewKey = pressed != null ? findKey(pressed.id) : null;
-            if (flag("patch_popup",true) && pressed != null && previewNear
+            if (cfgPopup && pressed != null && previewNear
                     && previewKey != null
                     && pressed.id.startsWith("char:") && pressed.label.length() == 1) {
                 p.setStyle(Paint.Style.FILL); p.setColor(col[2]); p.setAlpha(255);
@@ -3135,6 +3274,40 @@ public class SleekImeService extends InputMethodService {
                 for (int c : col) cb.append(String.format("#%08X ", c));
                 devImeColors = cb.toString().trim();
             }
+        }
+        final Rect clipRect = new Rect();
+        boolean keyInClip(Key k, float pad) {
+            RectF r = k.rect;
+            if (r.width() <= 0) return true;
+            return r.right + pad >= clipRect.left
+                && r.left - pad <= clipRect.right
+                && r.bottom + pad >= clipRect.top
+                && r.top - pad <= clipRect.bottom;
+        }
+        // Partial invalidates: suggestion strip / one key, not the
+        // whole keyboard. Full invalidate() stays for mode/shift/
+        // theme/structure changes.
+        void invalidateToolbar() {
+            if (toolbar.isEmpty()) { invalidate(); return; }
+            Rect d = new Rect(0, 0, getWidth(),
+                (int) dp(toolbar2.isEmpty() ? 46 : 86));
+            invalidate(d);
+        }
+        void invalidateToolbarAndBottom() {
+            Rect d = new Rect(0, 0, getWidth(), getHeight());
+            // toolbar + bottom row (space/enter state) only
+            invalidate(new Rect(0, 0, getWidth(),
+                (int) dp(toolbar2.isEmpty() ? 46 : 86)));
+            invalidate(new Rect(0, (int) (getHeight() - dp(70)),
+                getWidth(), getHeight()));
+        }
+        void invalidateKey(Key k) {
+            if (k == null || k.rect.width() <= 0) { invalidate(); return; }
+            int pad = (int) dp(36), padTop = (int) dp(68);
+            invalidate(new Rect((int) k.rect.left - pad,
+                (int) k.rect.top - padTop,
+                (int) k.rect.right + pad,
+                (int) k.rect.bottom + pad));
         }
         Key findKey(String id) {
             for (Key k : toolbar) if (k.id.equals(id)) return k;
@@ -3257,8 +3430,7 @@ public class SleekImeService extends InputMethodService {
             // Colored 3D base: extruded side walls + floor shadow
             // under the cap. Idle depth shows when patch_3d_keys is
             // on; 3D presets always extrude, deeper while pressed.
-            boolean threeD = style >= 19
-                    || flag("patch_3d_keys", false);
+            boolean threeD = style >= 19 || cfg3d;
             if (threeD && !isToolbar) {
                 float depth = dp(3) + (prog > 0f
                         ? dp(style == 22 ? 6 : 4.5f) * intensity * e : 0f);
@@ -3441,10 +3613,10 @@ public class SleekImeService extends InputMethodService {
                 p.setAlpha((int) Math.min(255, 90 + 120 * Math.min(1f, halo)));
                 canvas.drawRoundRect(r, corner, corner, p);
                 p.setAlpha(255); p.setStyle(Paint.Style.FILL);
-            } else if (!isToolbar && flag("patch_borders", false)) {
+            } else if (!isToolbar && cfgBorders) {
                 // Border tint follows theme luminance so light themes do
                 // not get an invisible white-on-white edge.
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(Math.max(0,Math.min(4,Prefs.i(getContext(),"borderWidth",1))) * 0.7f));
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(Math.max(0,Math.min(4,cfgBorderWidth)) * 0.7f));
                 p.setColor(AppearanceTools.luminance(col[1]) > 0.5
                         ? 0xFF000000 : 0xFFFFFFFF);
                 p.setAlpha(28);
@@ -3464,63 +3636,75 @@ public class SleekImeService extends InputMethodService {
                           boolean isAccentKey, float prog, int labelColor) {
             String label = displayLabel(k);
             if (label.isEmpty()) return;
-            float textScale = Prefs.keyText(getContext()) / 100f;
+            float textScale = cfgKeyText / 100f;
             float size = dp(19) * textScale;
             if (label.length() > 3) size = dp(13) * textScale;
             if (label.length() > 12) size = dp(12) * textScale;
             if (mode == MODE_EMOJI && k.id.startsWith("char:"))
-                size = dp(19) * Math.max(70,Math.min(160,Prefs.i(getContext(),"emojiSize",100))) / 100f;
+                size = dp(19) * Math.max(70,Math.min(160,cfgEmojiSize)) / 100f;
             if (k.id.equals("space")) size = dp(12) * textScale
-                    * Math.max(50, Math.min(200, Prefs.i(getContext(), "spaceSize", 100))) / 100f;
+                    * Math.max(50, Math.min(200, cfgSpaceSize)) / 100f;
             if (prog > 0f && (cfgStyle == 0 || cfgStyle == 5 || cfgStyle == 8))
                 size *= 1f + 0.10f * easeOut(prog);
             boolean spaceMono = k.id.equals("space")
-                && Prefs.i(getContext(), "spaceMode", 0) == 5
-                && AppearanceTools.spacePresetAscii(spacePreset());
+                && cfgSpaceMode == 5
+                && AppearanceTools.spacePresetAscii(cfgSpacePreset);
             if (spaceMono) {
                 p.setTypeface(android.graphics.Typeface.MONOSPACE);
                 size = Math.min(size, dp(13));
             }
-            p.setTextSize(size);
             float maxW = r.width() - dp(k.id.startsWith("paste:")
                     || k.id.equals("hubpaste") || k.id.equals("hubsnipuse") ? 20 : 10);
-            while (size > dp(9) && p.measureText(label) > maxW) {
-                size -= dp(1);
+            // Fit cache: same label+size+width reuses the fitted
+            // label/size instead of a measureText shrink loop.
+            if (label.equals(k.fitLabel) && size == k.fitSize
+                    && maxW == k.fitWidth && k.fitOut != null) {
+                label = k.fitOut;
+                size = k.fitOutSize;
                 p.setTextSize(size);
-            }
-            if (p.measureText(label) > maxW) {
-                while (label.length() > 1 && p.measureText(label + "…") > maxW)
-                    label = label.substring(0, label.length() - 1);
-                label = label + "…";
+            } else {
+                String origLabel = label;
+                float origSize = size;
+                p.setTextSize(size);
+                while (size > dp(9) && p.measureText(label) > maxW) {
+                    size -= dp(1);
+                    p.setTextSize(size);
+                }
+                if (p.measureText(label) > maxW) {
+                    while (label.length() > 1 && p.measureText(label + "…") > maxW)
+                        label = label.substring(0, label.length() - 1);
+                    label = label + "…";
+                }
+                k.fitLabel = origLabel; k.fitSize = origSize;
+                k.fitWidth = maxW; k.fitOut = label; k.fitOutSize = size;
             }
             p.setTextAlign(k.id.startsWith("paste:") || k.id.equals("hubpaste")
                     || k.id.equals("hubsnipuse") ? Paint.Align.LEFT : Paint.Align.CENTER);
             if (k.id.equals("space")) {
-                int scm = Math.max(0, Math.min(3, Prefs.i(getContext(), "spaceColorMode", 0)));
+                int scm = cfgSpaceColorMode;
                 p.setColor(scm == 1 ? col[5] : scm == 2 ? 0xFFFFFFFF
-                        : scm == 3 ? Prefs.i(getContext(), "spaceColor", 0xFFFF5CA8) : col[4]);
+                        : scm == 3 ? cfgSpaceColor : col[4]);
                 p.setAlpha(Math.max(20, Math.min(255,
-                        255 * Math.max(10, Math.min(100,
-                                Prefs.i(getContext(), "spaceOpacity", 100))) / 100)));
+                        255 * Math.max(10, Math.min(100, cfgSpaceOpacity)) / 100)));
             } else {
                 p.setColor(labelColor);
                 p.setAlpha(prog > 0f && cfgStyle == 7
                         ? (int) (140 + 115 * easeOut(prog)) : 255);
             }
-            Paint.FontMetrics fm = p.getFontMetrics();
+            p.getFontMetrics(fmReuse);
+            Paint.FontMetrics fm = fmReuse;
             float tx = k.id.startsWith("paste:") || k.id.equals("hubpaste")
                     || k.id.equals("hubsnipuse") ? r.left + dp(12) : r.centerX();
             float ty = r.centerY() - (fm.ascent + fm.descent) / 2;
             canvas.drawText(label, tx, ty, p);
             if (spaceMono) p.setTypeface(Prefs.typeface(getContext(), false));
             p.setAlpha(255);
-            if (k.id.equals("space") && flag("patch_space_logo", true)
-                    && Prefs.i(getContext(), "spaceMode", 0) == 0) {
+            if (k.id.equals("space") && cfgSpaceLogo && cfgSpaceMode == 0) {
                 p.setStyle(Paint.Style.FILL); p.setColor(0xFFFF5CA8);
                 canvas.drawCircle(r.centerX() + p.measureText(label) / 2 + dp(7),
                         r.centerY(), dp(2.2f), p);
             }
-            if (k.sub != null && mode == MODE_ALPHA && !flag("patch_hide_accents", false)) {
+            if (k.sub != null && mode == MODE_ALPHA && !cfgHideAccents) {
                 p.setTextSize(dp(9)); p.setColor(col[4]); p.setAlpha(255);
                 p.setTextAlign(Paint.Align.RIGHT);
                 canvas.drawText(k.sub, r.right - dp(4), r.top + dp(11), p);
@@ -3528,28 +3712,33 @@ public class SleekImeService extends InputMethodService {
         }
 
         Key hit(float x, float y) {
-            java.util.List<Key> all=new ArrayList<>();
-            all.addAll(toolbar); all.addAll(toolbar2);
-            for(List<Key> row:rows)all.addAll(row);
+            // No list allocation per touch/move: iterate in place.
             Key best=null; double bestScore=1e18;
             float tol=dp(Prefs.b(getContext(),"dev_big_hitbox",false)?10:6);
-            for(Key k:all){
-                RectF r=k.rect.width()>0?k.rect:lastRectById.get(k.id);
-                if(r==null)continue;
-                if(r.contains(x,y)){
-                    double d=Math.hypot(x-r.centerX(),y-r.centerY());
-                    // Exact containment wins; nearest center breaks overlaps.
-                    if(d<bestScore){bestScore=d;best=k;}
+            for(int pass=0;pass<2;pass++){
+                for(int src=0;src<3;src++){
+                    java.util.List<Key> list = src==0?toolbar:src==1?toolbar2:null;
+                    int rowCount = src==2?rows.size():1;
+                    for(int ri=0;ri<rowCount;ri++){
+                        java.util.List<Key> row = src==2?rows.get(ri):list;
+                        for(Key k:row){
+                            RectF r=k.rect.width()>0?k.rect:lastRectById.get(k.id);
+                            if(r==null)continue;
+                            if(pass==0){
+                                if(r.contains(x,y)){
+                                    double d=Math.hypot(x-r.centerX(),y-r.centerY());
+                                    if(d<bestScore){bestScore=d;best=k;}
+                                }
+                            }else{
+                                float dx=x<r.left?r.left-x:(x>r.right?x-r.right:0);
+                                float dy=y<r.top?r.top-y:(y>r.bottom?y-r.bottom:0);
+                                double d=Math.hypot(dx,dy);
+                                if(d<=tol&&d<bestScore){bestScore=d;best=k;}
+                            }
+                        }
+                    }
                 }
-            }
-            if(best!=null)return best;
-            for(Key k:all){
-                RectF r=k.rect.width()>0?k.rect:lastRectById.get(k.id);
-                if(r==null)continue;
-                float dx=x<r.left?r.left-x:(x>r.right?x-r.right:0);
-                float dy=y<r.top?r.top-y:(y>r.bottom?y-r.bottom:0);
-                double d=Math.hypot(dx,dy);
-                if(d<=tol&&d<bestScore){bestScore=d;best=k;}
+                if(best!=null)return best;
             }
             return best;
         }
@@ -3558,21 +3747,32 @@ public class SleekImeService extends InputMethodService {
             if(k==null)return;
             pendingTaps.add(new Object[]{k,downAt});
             // Flush in down-time order; wait briefly for an earlier
-            // finger still down, max 45ms, so rollover never inverts.
+            // finger still down so rollover never inverts. Was a flat
+            // 45ms delay on fast two-thumb typing (felt as lag); now
+            // at most ~16ms after the earlier finger went down --
+            // if it has not lifted by then it is a hold/glide, not
+            // the tap that should go first.
             long earliest=Long.MAX_VALUE;
             for(long t:pointerDownAt.values())earliest=Math.min(earliest,t);
-            if(pointerDownAt.isEmpty()||earliest>=downAt){flushTaps();return;}
+            long now=System.currentTimeMillis();
+            if(pointerDownAt.isEmpty()||earliest>=downAt
+                    ||now-earliest>=16){flushTaps();return;}
             if(flushPending!=null)handler.removeCallbacks(flushPending);
             flushPending=()->flushTaps();
-            handler.postDelayed(flushPending,45);
+            handler.postDelayed(flushPending,16-(now-earliest));
         }
         void flushTaps(){
             if(flushPending!=null)handler.removeCallbacks(flushPending);
             java.util.Collections.sort(pendingTaps,(a,b)->Long.compare((Long)a[1],(Long)b[1]));
             java.util.ArrayList<Object[]> taps=new java.util.ArrayList<>(pendingTaps);
             pendingTaps.clear();
+            int m0=mode; boolean sh0=shift, cap0=caps;
             for(Object[] t:taps)handleTap((Key)t[0]);
-            invalidate();
+            // Letter/space taps only change the strip (+ pressed key,
+            // already animating): partial repaint. Shift/mode flips
+            // relabel everything: full repaint.
+            if(mode!=m0||shift!=sh0||caps!=cap0)invalidate();
+            else invalidateToolbar();
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (resizeMode) return resizeTouch(e);
@@ -3613,9 +3813,7 @@ public class SleekImeService extends InputMethodService {
                     buzz();
                     delHandled = false;
                     if (hubEditing()) {
-                        // Search/snippet typing edits the panel query,
-                        // never the text field behind the keyboard.
-                        invalidate();
+                        invalidateKey(pressed);
                         return true;
                     }
                     if (pressed != null && pressed.id.equals("del")
@@ -3629,11 +3827,18 @@ public class SleekImeService extends InputMethodService {
                     } else {
                         scheduleLongPress();
                     }
-                    invalidate();
+                    invalidateKey(pressed);
                     return true;
                 }
                 case MotionEvent.ACTION_MOVE: {
-                    glidePts.add(new float[]{x, y});
+                    // Sample trail points (was one float[] alloc per
+                    // move event, unbounded): keep >=6dp spacing, cap.
+                    if (glidePts.isEmpty()
+                            || Math.hypot(x-glidePts.get(glidePts.size()-1)[0],
+                                          y-glidePts.get(glidePts.size()-1)[1])>dp(6)) {
+                        glidePts.add(new float[]{x, y});
+                        if (glidePts.size()>120) glidePts.remove(0);
+                    }
                     // Slide-off: tap ownership stays with the down key,
                     // but the preview hides once the finger leaves it.
                     if (pressed != null && !gliding) {
@@ -3642,7 +3847,7 @@ public class SleekImeService extends InputMethodService {
                             && x <= pressed.rect.right + m
                             && y >= pressed.rect.top - m
                             && y <= pressed.rect.bottom + m;
-                        if (near != previewNear) { previewNear = near; invalidate(); }
+                        if (near != previewNear) { previewNear = near; invalidateKey(pressed); }
                     }
                     if (!hubEditing() && flag("patch_swipe_delete",true) && pressed != null && pressed.id.equals("del")
                             && downX - x > dp(48) && !longFired) {
@@ -3650,7 +3855,10 @@ public class SleekImeService extends InputMethodService {
                         pressed = null; downKey = null; releaseAllAnims();
                         invalidate(); return true;
                     }
-                    Key k = hit(x, y);
+                    // Hit-test on move only when glide typing can
+                    // actually consume it; plain taps never retarget.
+                    Key k = (Prefs.glide(getContext()) && mode == MODE_ALPHA
+                            && !hubEditing()) ? hit(x, y) : pressed;
                     // spacebar swipe = move cursor
                     if (!hubEditing() && pressed != null && pressed.id.equals("space")) {
                         if(flag("patch_swipe_hide",false)&&TypingTools.isHideSwipe(y-downY,dp(72))){TypingTools.Diag.spaceDropped("hide swipe");clearPressedState();requestHideSelf(0);return true;}
@@ -3752,6 +3960,7 @@ public class SleekImeService extends InputMethodService {
                     int modeBefore = mode, pageBefore = toolbarPage;
                     int catBefore = emojiCat, epBefore = emojiPage;
                     boolean expBefore = toolbarExpanded, capsBefore = caps;
+                    boolean shiftBefore = shift;
                     long primaryDownAt=pointerDownAt.containsKey(e.getPointerId(e.getActionIndex()))
                         ?pointerDownAt.remove(e.getPointerId(e.getActionIndex())):downTime;
                     pointerKeys.remove(e.getPointerId(e.getActionIndex()));
@@ -3765,7 +3974,8 @@ public class SleekImeService extends InputMethodService {
                     // Normal letter taps used to rebuild every key object,
                     // which orphaned the release animation and churned
                     // allocations. Rebuild only when structure changed.
-                    if (mode != modeBefore || toolbarPage != pageBefore
+                    boolean structureChanged = mode != modeBefore
+                            || toolbarPage != pageBefore
                             || emojiCat != catBefore || emojiPage != epBefore
                             || toolbarExpanded != expBefore || caps != capsBefore
                             || (k != null && (k.id.equals("clip")
@@ -3773,9 +3983,10 @@ public class SleekImeService extends InputMethodService {
                                     || k.id.equals("toolbarmenu")
                                     || k.id.equals("incognito")
                                     || k.id.startsWith("paste:")
-                                    || k.id.equals("clipclear"))))
-                        build();
-                    invalidate();
+                                    || k.id.equals("clipclear")));
+                    if (structureChanged) build();
+                    if (structureChanged || shift != shiftBefore) invalidate();
+                    else { invalidateKey(k); invalidateToolbar(); }
                     return true;
                 }
                 case MotionEvent.ACTION_POINTER_DOWN: {
@@ -3785,7 +3996,7 @@ public class SleekImeService extends InputMethodService {
                     if (k != null) {
                         extraPointers.put(e.getPointerId(idx), k); pointerKeys.put(e.getPointerId(idx),k); pointerDownAt.put(e.getPointerId(idx),System.currentTimeMillis()); commitOrder.down(e.getPointerId(idx),System.currentTimeMillis()); if(k.id.equals("space"))TypingTools.Diag.spaceDown(); TypingTools.Diag.log("pointer down key="+k.id);
                         devLastKey = k.id;
-                        startAnim(k); buzz(); invalidate();
+                        startAnim(k); buzz(); invalidateKey(k);
                     }
                     return true;
                 }
@@ -3817,7 +4028,7 @@ public class SleekImeService extends InputMethodService {
                             queueTap(k, downAt==null?System.currentTimeMillis():downAt);
                         }
                         commitOrder.done(pid);
-                        invalidate();
+                        invalidateKey(k);
                     }
                     return true;
                 }
@@ -3852,9 +4063,9 @@ public class SleekImeService extends InputMethodService {
                     } else {
                         n = 1;
                     }
-                    if (n > 0) deleteChars(n);
+                    if (n > 0) { deleteChars(n); fieldVersion++; }
                     if (now - repeatLastBuzz > 260) { buzz(); repeatLastBuzz = now; }
-                    invalidate();
+                    invalidateToolbar();
                     // postAtTime on a fixed grid: no drift, no jitter
                     repeatNextAt += flag("patch_fast_backspace", true) ? 33 : 55;
                     if (repeatNextAt < now) repeatNextAt = now + 33;

@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Starts the per-app watcher after boot only when User explicitly
+ * Starts the per-app watcher after boot only when Cali explicitly
  * enabled Root extras, the watcher, and start-on-boot. It never checks
  * root and never runs su.
  */

@@ -5,15 +5,24 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 public class Prefs {
- public static SharedPreferences sp(Context c){return c.getSharedPreferences("sleek_kb",Context.MODE_PRIVATE);}
- private static Typeface poppinsReg=null,poppinsMed=null;
- /** Poppins Regular everywhere (Medium only for emphasis). */
+ private static SharedPreferences cachedSp=null;
+ public static SharedPreferences sp(Context c){
+  if(cachedSp==null)cachedSp=c.getApplicationContext()
+   .getSharedPreferences("sleek_kb",Context.MODE_PRIVATE);
+  return cachedSp;}
+ private static Typeface poppinsReg=null;
+ /** Poppins Regular is the default everywhere (Cali, Dec 30):
+  *  the old Medium-for-emphasis path is retired; the boolean is kept
+  *  only so existing call sites compile, and always yields Regular.
+  *  ASCII-art labels stay monospace at their call sites (alignment). */
  public static Typeface typeface(Context c,boolean medium){
   try{
-   if(medium){if(poppinsMed==null)poppinsMed=Typeface.createFromAsset(c.getAssets(),"fonts/poppins_medium.ttf");return poppinsMed;}
-   if(poppinsReg==null)poppinsReg=Typeface.createFromAsset(c.getAssets(),"fonts/poppins_regular.ttf");return poppinsReg;
-  }catch(Throwable e){return medium?Typeface.DEFAULT_BOLD:Typeface.DEFAULT;}
+   if(poppinsReg==null)poppinsReg=Typeface.createFromAsset(c.getAssets(),"fonts/poppins_regular.ttf");
+   return poppinsReg;
+  }catch(Throwable e){return Typeface.DEFAULT;}
  }
+ /** Parse the font once at IME/app start, never on first key draw. */
+ public static void preloadTypeface(Context c){typeface(c,false);}
  public static boolean b(Context c,String k,boolean d){try{return sp(c).getBoolean(k,d);}catch(Throwable e){return d;}}
  public static int i(Context c,String k,int d){try{return sp(c).getInt(k,d);}catch(Throwable e){return d;}}
  public static int theme(Context c){int t=i(c,"theme",0);return t<0||t>=THEME_NAMES.length?0:t;}
@@ -52,8 +61,8 @@ public class Prefs {
   if(mode==5)return AppearanceTools.spacePresetFrame(
    AppearanceTools.clampSpacePreset(i(c,"spacePreset",0)),0,false);
   String icon=SPACE_ICONS[Math.max(0,Math.min(SPACE_ICONS.length-1,i(c,"spaceIcon",1)))];
-  String custom;try{custom=sp(c).getString("spaceText","user");}catch(Throwable e){custom="user";}
-  if(custom==null||custom.trim().isEmpty())custom="user";
+  String custom;try{custom=sp(c).getString("spaceText","cali");}catch(Throwable e){custom="cali";}
+  if(custom==null||custom.trim().isEmpty())custom="cali";
   switch(mode){
    case 1:return icon;
    case 2:return icon+"  SleekBoard";
@@ -139,9 +148,26 @@ public class Prefs {
    b(c,"patch_amoled",false),b(c,"patch_frosted",false),
    i(c,"transparency",70));
  }
+ // Colors were recomputed on every draw frame: Monet palette
+ // (WallpaperManager / system colors) + modifier stack + allocations,
+ // ~60x/sec during a press animation. Cache keyed by the prefs that
+ // can change the result; the IME also invalidates on window show so
+ // a wallpaper change is picked up on reopen.
+ private static int[] colorsCache=null;
+ private static String colorsCacheKey=null;
+ public static void invalidateColors(){colorsCache=null;colorsCacheKey=null;}
  public static int[] colors(Context c){
+  String key=theme(c)+"|"+b(c,"customThemeActive",false)+"|"+i(c,"customThemeIndex",-1)
+   +"|"+b(c,"patch_monet",false)+"|"+b(c,"patch_custom_accent",false)
+   +"|"+i(c,"customAccent",0)+"|"+b(c,"patch_amoled",false)
+   +"|"+b(c,"patch_frosted",false)+"|"+i(c,"transparency",70)
+   +"|"+sp(c).getString("customThemes","").length();
+  if(colorsCache!=null&&key.equals(colorsCacheKey))return colorsCache;
+  int[] out;
   if(customThemeActive(c))
-   return colorsForCustom(c,customThemes(c).get(i(c,"customThemeIndex",0)).colors);
-  return colorsFor(c,theme(c));
+   out=colorsForCustom(c,customThemes(c).get(i(c,"customThemeIndex",0)).colors);
+  else out=colorsFor(c,theme(c));
+  colorsCache=out;colorsCacheKey=key;
+  return out;
  }
 }

@@ -198,7 +198,7 @@ public class MainActivity extends Activity{
    int w=getWidth(),h=getHeight();
    int style=Math.max(0,Math.min(22,Prefs.i(MainActivity.this,"animStyle",0)));
    int cmode=Math.max(0,Math.min(3,Prefs.i(MainActivity.this,"animColorMode",0)));
-   int speed=Math.max(25,Math.min(300,Prefs.i(MainActivity.this,"animSpeed",150)));
+   int speed=Math.max(25,Math.min(300,Prefs.i(MainActivity.this,"animSpeed",200)));
    float inten=Math.max(0,Math.min(200,Prefs.i(MainActivity.this,"animIntensity",100)))/100f;
    float glow=Math.max(0,Math.min(200,Prefs.i(MainActivity.this,"animGlow",100)))/100f;
    long dur=AppearanceTools.animDurationMs(speed);
@@ -361,7 +361,7 @@ public class MainActivity extends Activity{
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.18.4 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.18.5 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -387,7 +387,7 @@ public class MainActivity extends Activity{
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.18.4  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.18.5  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -482,8 +482,8 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.18.4",col));nc.addView(h2("corrections that actually correct",col));
-  nc.addView(body("\u2022 autocorrect perfection: dictionary grew from ~1.1k to 3.7k+ words (install, update, settings, version, prediction\u2026), first-letter-aware ranking, confidence by ranked score \u2014 instal, versoin, setings, corect, predction, helo, mony all fix on space now. names typed mid-sentence are checked before correcting, never mangled.\n\u2022 snappier by default: press animation 220\u2192146ms, hold delay 380\u2192300ms, faster rollover/search. your explicit settings are kept.\n\u2022 15 animated spacebar presets (bear, cat, fox ears, bad apple, moon phases, equalizer\u2026) in settings > theme > spacebar.\n\u2022 remember emails: frequent addresses suggested in the top bar, tap to insert. manage in prediction & dictionary. never learned from password/email-login fields.\n\u2022 settings reorganized gboard-style: languages, preferences, theme, typing, glide, voice, clipboard, emoji, advanced. search still finds everything.\n\u2022 sleek figma tokens: true black, violet glass, pink\u2192violet gradient. installs over, settings/dictionary/emails stay.",col));
+  nc.addView(eyebrow("new in v0.18.5",col));nc.addView(h2("snappy like gboard, poppins regular",col));
+  nc.addView(body("\u2022 poppins regular everywhere by default \u2014 medium emphasis weight retired (ascii-art labels stay monospace so they line up).\n\u2022 lag hunt: suggestion strip no longer does a field read + dictionary hashing on every animation frame; theme/monet colors and keyboard config are cached instead of recomputed per frame; partial repaints only draw the keys they touch; label fitting is cached.\n\u2022 two-thumb rollover wait 45\u2192~16ms, press animation default 146\u2192110ms on vsync, learning/bigram writes deferred off the space commit, backspace inside a word no longer re-reads the field every tap.\n\u2022 diagnostics logging off unless a dev toggle is on. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
   sectionHead("test box","try it right now","instal + space  •  versoin + space  •  ur + space  •  12+3  •  ;date + space",col);
@@ -1046,7 +1046,7 @@ public class MainActivity extends Activity{
   }else if(cm==2){
    dc.addView(body("hue rolls by time and where the key sits, so the color is never the same twice.",col));
   }
-  dc.addView(miniSlider("animation speed","animSpeed",25,300,"%",150,col));
+  dc.addView(miniSlider("animation speed","animSpeed",25,300,"%",200,col));
   dc.addView(miniSlider("animation intensity","animIntensity",0,200,"%",100,col));
   dc.addView(miniSlider("animation glow","animGlow",0,200,"%",100,col));
   dc.addView(miniToggle("animate toolbar and prediction pills too","patch_anim_toolbar",true,col));
@@ -1216,7 +1216,7 @@ public class MainActivity extends Activity{
       c.addView(ir);}
     }
     if(sm==3){
-     EditText st=new EditText(this);st.setText(Prefs.sp(this).getString("spaceText","user"));
+     EditText st=new EditText(this);st.setText(Prefs.sp(this).getString("spaceText","cali"));
      st.setHint("your spacebar text");st.setHintTextColor(col[4]);st.setTextColor(col[3]);st.setTextSize(15);
      st.setSingleLine(true);st.setBackground(glass(col[1],0x22FFFFFF,16));st.setPadding(dp(14),dp(12),dp(14),dp(12));
      c.addView(st);
@@ -1684,13 +1684,13 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.18.4 (build 30), package com.sleekkeyboard.app\n"
+   +"Version: v0.18.5 (build 31), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"
    +"Theme: "+Prefs.themeName(this)+"\n"
    +"Settings on: "+countOn()+" out of "+SETTINGS.length+(off.length()>0?"\nSettings off: "+off:"\nSettings off: none, all on")+"\n"
-   +"Key press animation: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]+", color mode "+Prefs.i(this,"animColorMode",0)+", speed "+Prefs.i(this,"animSpeed",150)+"%\n"
+   +"Key press animation: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]+", color mode "+Prefs.i(this,"animColorMode",0)+", speed "+Prefs.i(this,"animSpeed",200)+"%\n"
    +"Prediction (next-word guesses): "+(Prefs.b(this,"patch_prediction",true)?"on":"off")
    +", suggestions: "+(Prefs.b(this,"suggestions",true)?"on":"off")
    +", autocorrect: "+(Prefs.b(this,"patch_autocorrect",true)?"on":"off")+"\n"
@@ -1754,7 +1754,7 @@ public class MainActivity extends Activity{
    +"\nactive animations: "+SleekImeService.devActiveAnims
    +"\nlast pressed key: "+(SleekImeService.devLastKey.isEmpty()?"none yet":SleekImeService.devLastKey)
    +"\npreset: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]
-   +"  •  speed "+Prefs.i(this,"animSpeed",150)+"%  •  intensity "+Prefs.i(this,"animIntensity",100)+"%  •  glow "+Prefs.i(this,"animGlow",100)+"%"
+   +"  •  speed "+Prefs.i(this,"animSpeed",200)+"%  •  intensity "+Prefs.i(this,"animIntensity",100)+"%  •  glow "+Prefs.i(this,"animGlow",100)+"%"
    +"\ngeometry: "+(SleekImeService.devGeometry.isEmpty()?"no data yet":SleekImeService.devGeometry),col));
   dc.addView(miniToggle("collect frame stats","dev_frame_stats",false,col));
   dc.addView(secondary("refresh numbers",col,v->build()));
@@ -2112,7 +2112,7 @@ public class MainActivity extends Activity{
  }
  String appVersionName(){
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-  catch(Throwable e){return "0.18.4";}
+  catch(Throwable e){return "0.18.5";}
  }
  int appVersionCode(){
   try{

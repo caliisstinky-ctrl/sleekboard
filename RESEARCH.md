@@ -89,7 +89,7 @@ Checked bin0culars (32 Gboard patches, v1.26.0 list: rambler/privacy/
 layout, no key-press color effects) and jasonwu1994/Gboard-patches
 (current README: frosted glass, custom theme, vibration intensity,
 key shape; no colorized key-press animation). The recently added
-colorized/custom key press effects User saw are in jasonwu forks:
+colorized/custom key press effects Cali saw are in jasonwu forks:
 - vortexnode/GboardSamsung (downstream fork of jasonwu1994/Gboard-patches)
   v4.20.0 "Keys Cafe-style Key Press Visual Effects": 8 keyboard
   underlay effects rendered beneath the key grid + suggestion strip,
@@ -224,7 +224,7 @@ Abnormalities found by code audit and fixed:
   All off by default; overlays/stats add no typing cost while off.
 
 ## v0.15.3 navigation-mode / bottom-edge audit (Dec 23, 2026)
-Problem: User uses gesture navigation on his Pixel 6 and there was
+Problem: Cali uses gesture navigation on his Pixel 6 and there was
 empty space below SleekBoard. The IME never read WindowInsets and
 never extended behind the navigation area, so the system placed the
 input view above the gesture bar and the strip below the panel was
@@ -274,7 +274,7 @@ Behavior:
 
 
 ## v0.15.4 one-button hub toolbar
-User asked for one Gboard-like button instead of many toolbar
+Cali asked for one Gboard-like button instead of many toolbar
 buttons, opening clipboard settings/history, emoji, and the rest.
 Implemented as original SleekBoard design (✦ hub, no Gboard code or
 assets): hub + suggestion pills + hide by default; in-keyboard

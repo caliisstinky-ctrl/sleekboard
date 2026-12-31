@@ -46,7 +46,7 @@ public class TypingToolsTest{
   }
   ok(commits==200,"200/200 space taps commit");
   // diagnostics
-  TypingTools.Diag.clear();TypingTools.Diag.spaceDown();TypingTools.Diag.spaceCommit("test");
+  TypingTools.Diag.enabled=true;TypingTools.Diag.clear();TypingTools.Diag.spaceDown();TypingTools.Diag.spaceCommit("test");
   ok(TypingTools.Diag.report().contains("commits=1"),"diag report");
   // correct-on-space toggle
   ok(TypingTools.shouldCorrectOnEnding(" ",true),"space corrects when on");
@@ -68,9 +68,9 @@ public class TypingToolsTest{
   ok("hello".equals(TypingTools.likelyMisspelling("helo",2,dict,fixes)),"one-slip learned flagged");
   ok(TypingTools.likelyMisspelling("teh",99,dict,fixes)==null,"explicit star word kept");
   ok(TypingTools.likelyMisspelling("phantom",2,dict,fixes)==null,"real word kept");
-  ok(TypingTools.likelyMisspelling("user",5,dict,fixes)==null,"name/slang kept");
+  ok(TypingTools.likelyMisspelling("cali",5,dict,fixes)==null,"name/slang kept");
   dict.add("call");
-  ok(TypingTools.likelyMisspelling("user",5,dict,fixes)==null,"cali not flagged as call");
+  ok(TypingTools.likelyMisspelling("cali",5,dict,fixes)==null,"cali not flagged as call");
   ok("friend".equals(TypingTools.likelyMisspelling("freind",2,dict,fixes)),"transposition learned flagged");
   ok(TypingTools.likelyMisspelling("sleekboard",2,dict,fixes)==null,"far word kept");
   ok(TypingTools.likelyMisspelling("don't",2,dict,fixes)==null,"contraction kept");
@@ -103,10 +103,10 @@ public class TypingToolsTest{
   ok(TypingTools.DICTIONARY.length>3000,"dictionary expanded "+TypingTools.DICTIONARY.length);
   ok(TypingTools.DICTIONARY.length==TypingTools.DICT_SET.size(),"dictionary deduped");
   for(String w:new String[]{"install","update","settings","version","correct",
-    "prediction","dictionary","welcome","download","upload","account","user"})
+    "prediction","dictionary","welcome","download","upload","account","cali"})
    ok(TypingTools.DICT_SET.contains(w),"dict has "+w);
   // valid words not mangled
-  for(String w:new String[]{"user","phantom","sleek","hello","cat","form","from",
+  for(String w:new String[]{"cali","phantom","sleek","hello","cat","form","from",
     "install","settings","welcome","weird"})
    ok(TypingTools.rankedCorrections(w,null,null,null,null,null,null,null).isEmpty(),
      "valid kept "+w);

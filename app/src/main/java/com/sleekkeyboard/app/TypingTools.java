@@ -4,16 +4,21 @@ import java.util.*;
 public final class TypingTools {
  private TypingTools(){}
  public static final class Diag {
+  // Off by default: synchronized deque + string building on every
+  // touch down/move/commit was pure hot-path overhead. The IME turns
+  // this on only when a dev diagnostics toggle is on.
+  public static volatile boolean enabled=false;
   private static final ArrayDeque<String> EVENTS=new ArrayDeque<>();
   private static int spaceDown,spaceCommit,spaceDropped,cancelled;
   public static synchronized void log(String s){
+   if(!enabled)return;
    EVENTS.addLast(System.currentTimeMillis()+" "+s);
    while(EVENTS.size()>160)EVENTS.removeFirst();
   }
-  public static synchronized void spaceDown(){spaceDown++;log("space down #"+spaceDown);}
-  public static synchronized void spaceCommit(String why){spaceCommit++;log("space commit #"+spaceCommit+" "+why);}
-  public static synchronized void spaceDropped(String why){spaceDropped++;log("SPACE DROPPED "+why);}
-  public static synchronized void cancelled(String key){cancelled++;log("pointer cancelled key="+key);}
+  public static synchronized void spaceDown(){if(!enabled)return;spaceDown++;log("space down #"+spaceDown);}
+  public static synchronized void spaceCommit(String why){if(!enabled)return;spaceCommit++;log("space commit #"+spaceCommit+" "+why);}
+  public static synchronized void spaceDropped(String why){if(!enabled)return;spaceDropped++;log("SPACE DROPPED "+why);}
+  public static synchronized void cancelled(String key){if(!enabled)return;cancelled++;log("pointer cancelled key="+key);}
   public static synchronized String report(){
    StringBuilder b=new StringBuilder();
    b.append("space downs=").append(spaceDown).append(" commits=").append(spaceCommit)
@@ -368,7 +373,7 @@ public final class TypingTools {
    "account","password","email","message","keyboard","hello","thanks",
    "please","sorry","money","hungry","really","happened","writing",
    "finally","friend","tomorrow","because","people","weird","going",
-   "making","reading","trying","user","phantom","sleek","home","work",
+   "making","reading","trying","cali","phantom","sleek","home","work",
    "phone","today","tonight","morning","night","love","good","great"));
   return s;
  }
