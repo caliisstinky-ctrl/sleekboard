@@ -372,7 +372,7 @@ public class MainActivity extends Activity{
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.18.6 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.18.7 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -398,7 +398,7 @@ public class MainActivity extends Activity{
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.18.6  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.18.7  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -493,7 +493,7 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.18.6",col));nc.addView(h2("monet fixed, clean default, flat keys",col));
+  nc.addView(eyebrow("new in v0.18.7",col));nc.addView(h2("long words fixed, clean toolbar, simple settings",col));
   nc.addView(body("\u2022 monet actually works: reads your wallpaper colors first (some roms hand back a stock palette), stronger tint, live swatches in its options, toggling it repaints instantly.\n\u2022 default Sleek theme redone clean: true black panel, violet-glass keys you can actually see, flat gboard-style, no key shadows.\n\u2022 open animation studio buttons now scroll straight to the studio.\n\u2022 less lag: flag reads cached, demo stops drawing off-screen. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
@@ -644,11 +644,11 @@ public class MainActivity extends Activity{
    LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(36),dp(34));
    hp.rightMargin=dp(4);hv.setLayoutParams(hp);bar.addView(hv);
   }else if(!hubBar){
-  String[][] icons={{"😀","patch_emoji"},{"📋","patch_clip_toolbar"},{"🎤","patch_voice"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
+  String[][] icons={{"☺","patch_emoji"},{"▭","patch_clip_toolbar"},{"◉","patch_voice"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
   if(Prefs.b(this,"patch_toolbar_order",true)){
    int ord=Math.max(0,Math.min(2,Prefs.i(this,"toolbarOrder",0)));
-   if(ord==1)icons=new String[][]{{"📋","patch_clip_toolbar"},{"😀","patch_emoji"},{"🎤","patch_voice"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
-   else if(ord==2)icons=new String[][]{{"🎤","patch_voice"},{"📋","patch_clip_toolbar"},{"😀","patch_emoji"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
+   if(ord==1)icons=new String[][]{{"▭","patch_clip_toolbar"},{"☺","patch_emoji"},{"◉","patch_voice"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
+   else if(ord==2)icons=new String[][]{{"◉","patch_voice"},{"▭","patch_clip_toolbar"},{"☺","patch_emoji"},{"✂","patch_snippets"},{"⚙","patch_backup"}};
   }
   int tc=Prefs.b(this,"patch_toolbar_count",true)?Math.max(3,Math.min(7,Prefs.i(this,"toolbarCount",5))):5;
   int shown=0;
@@ -665,7 +665,7 @@ public class MainActivity extends Activity{
   String[] pills=java.util.Arrays.copyOf(allPills,pillCount);
   for(int i=0;i<pills.length;i++){
    TextView pv=text(pills[i],12,col[3],i==1);pv.setGravity(Gravity.CENTER);
-   pv.setBackground(fill(AppearanceTools.blendOver(col[5],col[0],i==0?64:34),16));
+   pv.setBackground(fill(0x00000000,16));
    pv.setPadding(dp(8),dp(6),dp(8),dp(6));
    LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(0,dp(34),1);pp.rightMargin=dp(4);pv.setLayoutParams(pp);bar.addView(pv);}
   if(hubBar&&Prefs.i(this,"hubPosition",0)==1){
@@ -735,7 +735,13 @@ public class MainActivity extends Activity{
    +" +"+navDp+"dp  •  bottom pad "+bottomDp+"dp",10,col[4],false));
   return outer;
  }
- void refreshPreview(){if(previewHolder!=null&&previewCol!=null){previewHolder.removeAllViews();previewHolder.addView(previewKeyboard(previewCol));}}
+ Runnable previewRun;
+ void refreshPreview(){
+  if(previewHolder==null||previewCol==null)return;
+  if(previewRun!=null)handler.removeCallbacks(previewRun);
+  previewRun=()->{if(previewHolder!=null&&previewCol!=null){
+   previewHolder.removeAllViews();previewHolder.addView(previewKeyboard(previewCol));}};
+  handler.postDelayed(previewRun,60);}
  String autofillStatus(){
   try{android.view.autofill.AutofillManager am=(android.view.autofill.AutofillManager)getSystemService("autofill");
    if(am==null)return "autofill: not on this phone apparently.";
@@ -767,15 +773,22 @@ public class MainActivity extends Activity{
   "cursor, swipe tricks, backspace speed, undo",
   "autofill, incognito, backup, root + dev tabs"};
  boolean settingsCategoryOpen=false;
- int settingsTab(){return SettingsCatalog.clampTab(Prefs.i(this,"settingsTab",3));}
+ int settingsTab(){
+  int byName=SettingsCatalog.tabForName(Prefs.sp(this).getString("settingsCategory",""));
+  if(byName>=0)return byName;
+  return SettingsCatalog.migrateTab(Prefs.i(this,"settingsTab",3));}
+ void setSettingsTab(int cat){
+  int c=SettingsCatalog.clampTab(cat);
+  Prefs.sp(this).edit().putInt("settingsTab",c)
+   .putString("settingsCategory",SettingsCatalog.TABS[c]).apply();}
  void openAnimStudio(){
   tab="Settings";settingsCategoryOpen=true;patchQuery="";
-  Prefs.sp(this).edit().putInt("settingsTab",SettingsCatalog.tabForSection("Theme")).apply();
+  setSettingsTab(SettingsCatalog.tabForSection("Theme"));
   openSections.clear();openSections.add("Theme");
   expandedPatch="patch_key_anim";scrollToTag="animStudio";build();}
  void openSetting(String section,String key){
   tab="Settings";settingsCategoryOpen=true;
-  Prefs.sp(this).edit().putInt("settingsTab",SettingsCatalog.tabForSection(section)).apply();
+  setSettingsTab(SettingsCatalog.tabForSection(section));
   openSections.clear();openSections.add(section);expandedPatch=key;build();}
  int categoryOn(int cat){int n=0;for(String[] p:SETTINGS)
   if(SettingsCatalog.tabForSection(p[0])==cat&&Prefs.b(this,p[2],p[3].equals("1")))n++;return n;}
@@ -788,19 +801,22 @@ public class MainActivity extends Activity{
   String q=patchQuery.trim().toLowerCase();
   int curTab=settingsTab();
   if(q.isEmpty()&&!settingsCategoryOpen){
-   sectionHead("settings","pick a category","every customization in its category, nothing duplicated. search finds anything. saves as you go.",col);
+   sectionHead("settings","pick a category","8 plain categories. every setting kept, nothing duplicated. search finds anything.",col);
   }else if(q.isEmpty()){
    root.addView(rowButton("‹","all categories",SettingsCatalog.TABS[curTab]+"  •  "+SettingsCatalog.TAB_SUB[curTab],col,
     v->{settingsCategoryOpen=false;expandedPatch="";build();}));
    sectionHead(SettingsCatalog.TABS[curTab],SettingsCatalog.TAB_SUB[curTab],null,col);
   }else{
-   sectionHead("settings","searching every category","matches from all "+SettingsCatalog.TABS.length+" categories, grouped by section. clear the search to browse categories.",col);
+   sectionHead("settings","search results","matches from every category. clear search to browse.",col);
   }
-  LinearLayout pv=card(col);pv.setBackground(glass(col[2],alpha(col[5],90),24));
-  pv.addView(eyebrow("live preview",col));
-  previewHolder=new LinearLayout(this);previewHolder.setOrientation(LinearLayout.VERTICAL);
-  previewHolder.addView(previewKeyboard(col));pv.addView(previewHolder);root.addView(pv);
-  EditText search=new EditText(this);search.setHint("🔍  search settings…");
+  previewHolder=null;
+  if(q.isEmpty()&&(!settingsCategoryOpen||curTab==1)){
+   LinearLayout pv=card(col);pv.setBackground(glass(col[2],alpha(col[5],90),24));
+   pv.addView(eyebrow("live preview",col));
+   previewHolder=new LinearLayout(this);previewHolder.setOrientation(LinearLayout.VERTICAL);
+   previewHolder.addView(previewKeyboard(col));pv.addView(previewHolder);root.addView(pv);
+  }
+  EditText search=new EditText(this);search.setHint("search settings — try mic, colour, swipe, paste…");
   search.setHintTextColor(col[4]);search.setTextColor(col[3]);search.setTextSize(15);search.setSingleLine(true);
   search.setBackground(glass(col[1],alpha(col[5],80),18));search.setPadding(dp(16),dp(13),dp(16),dp(13));
   LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(14);search.setLayoutParams(sp);
@@ -818,6 +834,8 @@ public class MainActivity extends Activity{
   if(!q.isEmpty()){
    LinearLayout clearRow=new LinearLayout(this);clearRow.setOrientation(LinearLayout.HORIZONTAL);
    clearRow.addView(chip("✕ clear search",false,col,v->{patchQuery="";build();}));
+   int hits=0;for(String[] p:SETTINGS)if(SettingsCatalog.matches(q,p[0],p[1],p[4]))hits++;
+   clearRow.addView(text("  "+hits+" match"+(hits==1?"":"es"),12,col[4],false));
    root.addView(clearRow);
   }
   if(q.isEmpty()&&!settingsCategoryOpen){
@@ -827,7 +845,7 @@ public class MainActivity extends Activity{
      SettingsCatalog.TABS[cat],
      SettingsCatalog.TAB_SUB[cat]+"  •  "+categoryOn(cat)+"/"+categoryTotal(cat)+" on",
      col,v->{
-      Prefs.sp(this).edit().putInt("settingsTab",cc).apply();
+      setSettingsTab(cc);
       settingsCategoryOpen=true;expandedPatch="";
       openSections.clear();
       for(String sec:SECTIONS)if(SettingsCatalog.sectionInTab(sec,cc))openSections.add(sec);
@@ -850,10 +868,9 @@ public class MainActivity extends Activity{
    boolean extraMatch=!q.isEmpty()&&sectionExtraText(sec).contains(q);
    if(!q.isEmpty()&&items.isEmpty()&&!extraMatch)continue;
    totalShown+=items.size();
-   boolean open=!q.isEmpty()||openSections.contains(sec);
-   root.addView(sectionHeader(sec,SECTION_SUB[si],items,col,open));
-   if(!open)continue;
+   root.addView(groupHeader(sec,SECTION_SUB[si],items,col,!q.isEmpty()));
    if(sec.equals("Clipboard"))root.addView(clipboardSharedCard(col));
+   if(sec.equals("Toolbar & hub"))root.addView(toolbarCard(col));
    for(String[] p:items){
     root.addView(toggleCard(p[1],p[4],p[2],p[3].equals("1"),col));
     if(p[2].equals(expandedPatch))root.addView(settingDetail(p,col));
@@ -880,6 +897,14 @@ public class MainActivity extends Activity{
   if(sec.equals("Glide typing"))return "glide swipe trail";
   if(sec.equals("Editing & gestures"))return "cursor swipe backspace undo redo trackpad";
   return "";
+ }
+ View groupHeader(String sec,String sub,java.util.List<String[]> items,int[] col,boolean searching){
+  LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.VERTICAL);
+  r.setPadding(dp(4),dp(20),dp(4),dp(2));
+  String where=searching?"  •  "+SettingsCatalog.TABS[SettingsCatalog.tabForSection(sec)]:"";
+  r.addView(text(sec+where,13,col[5],true));
+  r.addView(text(sub,11,col[4],false));
+  return r;
  }
  View sectionHeader(String sec,String sub,java.util.List<String[]> items,int[] col,boolean open){
   LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);
@@ -942,6 +967,38 @@ public class MainActivity extends Activity{
  // feature (history, pins, quick paste, plain paste, toolbar, labels,
  // retention) reads these same prefs, so the controls are not repeated
  // inside each feature's options.
+ // Toolbar settings in ONE clean card at the top of the section:
+ // style, hub side, icon count, order. Feature details below only
+ // explain themselves; controls are not duplicated per toggle.
+ View toolbarCard(int[] col){
+  LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],80),20));
+  c.addView(eyebrow("toolbar",col));
+  String[] styles={"gboard strip","one hub button","pinned buttons"};
+  // HubTools modes: 0 hub, 1 legacy pinned, 2 gboard strip (default)
+  int mode=HubTools.toolbarMode(Prefs.sp(this).contains("toolbarStyle")
+   ?Prefs.i(this,"toolbarStyle",0):null);
+  int cur=mode==2?0:mode==0?1:2;
+  c.addView(segmented("style",styles,cur,col,ii->{
+   int m=ii==0?2:ii==1?0:1;
+   Prefs.sp(this).edit().putInt("toolbarStyle",m)
+    .putBoolean("patch_hub_toolbar",true).apply();
+   toast(styles[ii]+" toolbar");build();}));
+  if(mode!=1){
+   c.addView(segmented("hub button side",new String[]{"left","right"},
+    Math.max(0,Math.min(1,Prefs.i(this,"hubPosition",0))),col,
+    ii->{Prefs.sp(this).edit().putInt("hubPosition",ii).apply();build();}));
+  }else{
+   c.addView(miniSlider("toolbar icons","toolbarCount",3,7,"",5,col));
+   String[] orders={"emoji first","clipboard first","mic first"};
+   c.addView(dropdown("toolbarOrder","icon order",orders,
+    Math.max(0,Math.min(2,Prefs.i(this,"toolbarOrder",0))),col,
+    ii->{Prefs.sp(this).edit().putInt("toolbarOrder",ii).apply();build();}));
+  }
+  c.addView(body(mode==2?"clean strip: hub, suggestions, mic, hide. tap ✦ for clips, emoji, snippets and tools."
+   :mode==0?"one ✦ button plus suggestions. hold ✦ for the full app."
+   :"old-school pinned icon row with your count and order.",col));
+  return c;
+ }
  View clipboardSharedCard(int[] col){
   LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],80),20));
   c.addView(eyebrow("shared clipboard settings",col));
@@ -1177,29 +1234,12 @@ public class MainActivity extends Activity{
     else if(k.equals("patch_paste_plain"))c.addView(body("only the plain text gets pasted \u2014 fonts, colors and other formatting stay behind.",col));
     c.addView(body("history, pins and retention are shared settings, set once in the card at the top of this section.",col));
     break; }
-   case "patch_hub_toolbar": {
-    String[] styles={"one hub button","pinned toolbar buttons","gboard strip"};
-    int cur=HubTools.toolbarMode(Prefs.sp(this).contains("toolbarStyle")
-     ?Prefs.i(this,"toolbarStyle",0):null);
-    c.addView(dropdown("toolbarStyle","toolbar style",styles,cur,col,
-     ii->{Prefs.sp(this).edit().putInt("toolbarStyle",ii)
-      .putBoolean("patch_hub_toolbar",true).apply();
-      toast(styles[ii]+" toolbar");build();}));
-    String[] sides={"left","right"};
-    c.addView(dropdown("hubPosition","hub button side",sides,
-     Math.max(0,Math.min(1,Prefs.i(this,"hubPosition",0))),col,
-     ii->{Prefs.sp(this).edit().putInt("hubPosition",ii).apply();build();}));
-    c.addView(body("tap ✦ for clips, emoji, snippets, tools and quick settings inside the keyboard. hold ✦ for the full sleekboard app. pinned mode brings back the old button row with your saved icon count and order.",col));
-    break; }
+   case "patch_hub_toolbar":
+    c.addView(body("style and hub side live in the toolbar card at the top of this section. tap ✦ for clips, emoji, snippets, tools and quick settings; hold ✦ for the full sleekboard app.",col));break;
    case "patch_toolbar_count":
-    c.addView(miniSlider("toolbar icons","toolbarCount",3,7,"",5,col));
-    c.addView(body("pinned toolbar mode only. off means the stock five, whatever the slider says. one-button hub mode ignores this.",col));break;
-   case "patch_toolbar_order": {
-    String[] orders={"emoji first","clipboard first","mic first"};
-    c.addView(dropdown("toolbarOrder","toolbar order",orders,
-     Math.max(0,Math.min(2,Prefs.i(this,"toolbarOrder",0))),col,
-     ii->{Prefs.sp(this).edit().putInt("toolbarOrder",ii).apply();toast("toolbar: "+orders[ii]);build();}));
-    break; }
+    c.addView(body("pinned toolbar mode only; the count slider is in the toolbar card at the top of this section. off = stock five.",col));break;
+   case "patch_toolbar_order":
+    c.addView(body("pinned toolbar mode only; icon order is in the toolbar card at the top of this section.",col));break;
    case "patch_toolbar_menu":
     c.addView(body("pinned toolbar mode only: the ⋯ button opens select, copy, cut, paste, cursor, forward delete, undo, case tools, number pad, kaomoji and settings. in hub mode all of that lives in ✦ tools.",col));break;
    case "patch_second_toolbar":
@@ -1529,12 +1569,12 @@ public class MainActivity extends Activity{
  }
  View toggleCard(String title,String desc,String key,boolean def,int[] col){
   LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);
-  r.setPadding(dp(16),dp(14),dp(12),dp(14));r.setBackground(glass(col[1],0x22FFFFFF,24));
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);r.setLayoutParams(lp);
+  r.setPadding(dp(14),dp(11),dp(10),dp(11));r.setBackground(glass(col[1],0x22FFFFFF,20));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(6);r.setLayoutParams(lp);
   LinearLayout tx=new LinearLayout(this);tx.setOrientation(LinearLayout.VERTICAL);
   tx.addView(text(title,15,col[3],true));tx.addView(text(desc,12,col[4],false));
   r.addView(tx,new LinearLayout.LayoutParams(0,-2,1));
-  Button opt=new Button(this);opt.setText(key.equals(expandedPatch)?"close":"options ›");
+  Button opt=new Button(this);opt.setText(key.equals(expandedPatch)?"close":"›");
   opt.setAllCaps(false);opt.setTextSize(11);opt.setTextColor(col[5]);
   opt.setBackground(glass(col[2],alpha(col[5],70),14));opt.setPadding(dp(8),dp(4),dp(8),dp(4));
   LinearLayout.LayoutParams op=new LinearLayout.LayoutParams(-2,dp(38));op.rightMargin=dp(6);opt.setLayoutParams(op);
@@ -1719,7 +1759,7 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.18.6 (build 32), package com.sleekkeyboard.app\n"
+   +"Version: v0.18.7 (build 33), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"
@@ -2147,7 +2187,7 @@ public class MainActivity extends Activity{
  }
  String appVersionName(){
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-  catch(Throwable e){return "0.18.6";}
+  catch(Throwable e){return "0.18.7";}
  }
  int appVersionCode(){
   try{

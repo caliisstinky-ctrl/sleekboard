@@ -1,55 +1,59 @@
 package com.sleekkeyboard.app;
 
-// v0.18.4 settings organization: clean categorized list in the
-// spirit of Gboard's settings structure (Languages, Preferences,
-// Theme, Typing, Glide, Voice, Clipboard, Emoji, Advanced...),
-// adapted to Sleek features, original code. Every setting section
-// lives in exactly one category; search spans every category.
+// v0.18.7 settings organization: eight plain categories instead of
+// twelve overlapping ones. Every existing setting/section is kept
+// and lives in exactly one category; search spans every category
+// and understands everyday synonyms (mic, colour, swipe...).
 // Pure logic so catalog integrity is unit-testable off-device.
 public class SettingsCatalog {
     public static final String[] TABS = {
-        "Languages", "Preferences", "Theme", "Typing",
-        "Glide typing", "Prediction & dictionary", "Voice typing",
-        "Clipboard", "Emoji", "Toolbar & hub",
-        "Editing & gestures", "Advanced"
+        "Languages & layout", "Look & size", "Typing & correction",
+        "Suggestions & dictionary", "Toolbar & editing", "Clipboard",
+        "Emoji & voice", "Advanced"
     };
     public static final String[] TAB_SUB = {
-        "layouts, globe key, numeric keypad",
-        "size, one hand, floating, vibration, popup",
-        "themes, spacebar presets, animations, borders",
-        "autocorrect, shorthand, punctuation, snippets",
-        "swipe through the letters, trail",
+        "layouts, globe key, number row + keypad",
+        "theme, Monet, size, one hand, vibration",
+        "autocorrect, shorthand, glide, snippets",
         "suggestions, next word, your words + emails",
-        "mic, voice punctuation, compact toolbar",
+        "hub, toolbar buttons, cursor + gestures",
         "clip history, pins, retention, quick paste",
-        "emoji panel, favorites, kaomoji, size",
-        "hub button, toolbar buttons, quick actions",
-        "cursor, swipe tricks, backspace, undo",
-        "autofill, incognito, backup, root + dev tabs"
+        "emoji, kaomoji, mic + voice typing",
+        "autofill, incognito, backup, root + dev"
     };
     public static final String[] TAB_ICONS = {
-        "\uD83C\uDF10", "\u2699", "\u25D0", "\u2328",
-        "\u3030", "\uD83D\uDD2E", "\uD83C\uDFA4",
-        "\uD83D\uDCCB", "\uD83D\uDE00", "\u2726",
-        "\u270E", "\u2692"
+        "\uD83C\uDF10", "\u25D0", "\u2328", "\uD83D\uDD2E",
+        "\u2726", "\uD83D\uDCCB", "\uD83D\uDE00", "\u2692"
     };
     // section -> category index. Each section in exactly one
     // category, so nothing is orphaned or duplicated.
     public static final String[][] SECTION_TAB = {
         {"Languages & layout", "0"},
         {"Preferences", "1"},
-        {"Theme", "2"},
-        {"Autocorrect", "3"},
-        {"Typing aids", "3"},
-        {"Glide typing", "4"},
-        {"Prediction & dictionary", "5"},
+        {"Theme", "1"},
+        {"Autocorrect", "2"},
+        {"Typing aids", "2"},
+        {"Glide typing", "2"},
+        {"Prediction & dictionary", "3"},
+        {"Toolbar & hub", "4"},
+        {"Editing & gestures", "4"},
+        {"Clipboard", "5"},
+        {"Emoji", "6"},
         {"Voice typing", "6"},
-        {"Clipboard", "7"},
-        {"Emoji", "8"},
-        {"Toolbar & hub", "9"},
-        {"Editing & gestures", "10"},
-        {"Advanced", "11"}
+        {"Advanced", "7"}
     };
+    // v0.18.6 category index -> v0.18.7 category, so an upgrade
+    // reopens the same place instead of a random category.
+    public static int migrateTab(int oldTab) {
+        int[] map = {0, 1, 1, 2, 2, 3, 6, 5, 6, 4, 4, 7};
+        return oldTab >= 0 && oldTab < map.length ? map[oldTab] : 2;
+    }
+    public static int tabForName(String name) {
+        if (name != null)
+            for (int i = 0; i < TABS.length; i++)
+                if (TABS[i].equals(name)) return i;
+        return -1;
+    }
     public static int tabForSection(String section) {
         if (section != null)
             for (String[] row : SECTION_TAB)
@@ -73,6 +77,25 @@ public class SettingsCatalog {
     public static int clampSuggCount(int n) {
         return Math.max(1, Math.min(5, n));
     }
+    // Everyday words people actually search for.
+    static String aliasFor(String word) {
+        if (word.equals("mic") || word.equals("dictation")) return "voice";
+        if (word.equals("colour") || word.equals("color")
+                || word.equals("wallpaper")) return "monet";
+        if (word.equals("swipe")) return "glide";
+        if (word.equals("copy") || word.equals("paste")
+                || word.equals("clips")) return "clip";
+        if (word.equals("fix") || word.equals("spelling")
+                || word.equals("spellcheck")) return "autocorrect";
+        if (word.equals("size") || word.equals("height")
+                || word.equals("bigger")) return "size";
+        if (word.equals("sound") || word.equals("buzz")
+                || word.equals("haptic")) return "vibration";
+        if (word.equals("faces")) return "emoji";
+        if (word.equals("private") || word.equals("privacy"))
+            return "incognito";
+        return null;
+    }
     // Search matches title, description, section or category name.
     public static boolean matches(String query, String section,
                                   String title, String desc) {
@@ -82,8 +105,11 @@ public class SettingsCatalog {
             + TABS[tabForSection(section)] + " "
             + (title == null ? "" : title) + " "
             + (desc == null ? "" : desc)).toLowerCase(java.util.Locale.US);
-        for (String word : q.split("\\s+"))
-            if (!hay.contains(word)) return false;
+        for (String word : q.split("\\s+")) {
+            if (hay.contains(word)) continue;
+            String alias = aliasFor(word);
+            if (alias == null || !hay.contains(alias)) return false;
+        }
         return true;
     }
 }

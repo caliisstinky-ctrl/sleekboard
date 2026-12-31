@@ -952,6 +952,23 @@ public class SleekImeService extends InputMethodService {
     // ---------- autocorrect (offline, original) ----------
     static final java.util.Map<String,String> FIXES = TypingTools.FIXES;
     static final java.util.Set<String> DICT_SET = new java.util.HashSet<>(java.util.Arrays.asList(DICT));
+    // Completion index: dictionary positions by first letter, built
+    // once. A keystroke scans one letter bucket (~1/20 of the dict)
+    // instead of all 3,759 words + fuzzy distance on most of them.
+    static final java.util.Map<Character, java.util.List<Integer>> DICT_BY_FIRST =
+        new java.util.HashMap<>();
+    static {
+        for (int i = 0; i < DICT.length; i++) {
+            if (DICT[i].isEmpty()) continue;
+            char c = DICT[i].charAt(0);
+            java.util.List<Integer> bucket = DICT_BY_FIRST.get(c);
+            if (bucket == null) {
+                bucket = new java.util.ArrayList<>();
+                DICT_BY_FIRST.put(c, bucket);
+            }
+            bucket.add(i);
+        }
+    }
     String userDictRawCache = null;
     java.util.Map<String,Integer> userDictCache = null;
     java.util.Map<String,Integer> userDict() {
@@ -1252,12 +1269,16 @@ public class SleekImeService extends InputMethodService {
         List<String> out = new ArrayList<>();
         if (w == null || w.isEmpty() || !w.matches("[a-z']+")) return out;
         java.util.Map<String,Integer> ud = userDict();
-        java.util.List<Object[]> scored = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (int i = 0; i < DICT.length; i++) {
+        // Keep only the best three while scanning: no Object[] per
+        // candidate, no full sort, one letter bucket only.
+        String[] best = new String[3];
+        double[] bestScore = {1e9, 1e9, 1e9};
+        java.util.List<Integer> bucket = DICT_BY_FIRST.get(w.charAt(0));
+        if (bucket != null) for (int bi = 0; bi < bucket.size(); bi++) {
+            int i = bucket.get(bi);
             String cand = DICT[i];
-            if (cand.equals(w) || cand.length() <= w.length() && !cand.startsWith(w)
-                    || !seen.add(cand)) continue;
+            if (cand.equals(w) || cand.length() <= w.length()
+                    && !cand.startsWith(w)) continue;
             double score;
             if (cand.startsWith(w)) {
                 score = Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
@@ -1266,7 +1287,6 @@ public class SleekImeService extends InputMethodService {
                 if (d <= (w.length() <= 4 ? 0.6 : 1.0)) {
                     score = 1.0 + d + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
                 } else if (TypingTools.subsequence(w,cand)) {
-                    // letters all there, just scrambled/dropped: still predict it
                     score = 2.2 + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
                 } else continue;
             } else continue;
@@ -1274,21 +1294,32 @@ public class SleekImeService extends InputMethodService {
             score += contextPenalty(cand) + commonBoost(cand);
             Integer learned = ud.get(cand);
             if (learned != null) score -= TypingTools.learnedWeight(learned, learnedAt(cand), System.currentTimeMillis());
-            scored.add(new Object[]{cand, score});
+            if (score < bestScore[2] && !cand.equals(best[0])
+                    && !cand.equals(best[1]) && !cand.equals(best[2])) {
+                int slot = score < bestScore[0] ? 0 : score < bestScore[1] ? 1 : 2;
+                for (int s = 2; s > slot; s--) {
+                    best[s] = best[s - 1]; bestScore[s] = bestScore[s - 1];
+                }
+                best[slot] = cand; bestScore[slot] = score;
+            }
         }
         for (java.util.Map.Entry<String,Integer> e : ud.entrySet()) {
             String cand = e.getKey();
-            if (cand.equals(w) || !cand.startsWith(w) || seen.contains(cand)
+            if (cand.equals(w) || !cand.startsWith(w)
+                    || cand.equals(best[0]) || cand.equals(best[1])
+                    || cand.equals(best[2])
                     || suspectFix(cand,e.getValue())!=null) continue;
-            scored.add(new Object[]{cand, -0.5 - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())
-                    + contextPenalty(cand)});
+            double score = -0.5 - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())
+                    + contextPenalty(cand);
+            if (score < bestScore[2]) {
+                int slot = score < bestScore[0] ? 0 : score < bestScore[1] ? 1 : 2;
+                for (int s = 2; s > slot; s--) {
+                    best[s] = best[s - 1]; bestScore[s] = bestScore[s - 1];
+                }
+                best[slot] = cand; bestScore[slot] = score;
+            }
         }
-        java.util.Collections.sort(scored, (a, b) ->
-                Double.compare((Double) a[1], (Double) b[1]));
-        for (Object[] e : scored) {
-            out.add((String) e[0]);
-            if (out.size() >= 3) break;
-        }
+        for (String cand : best) if (cand != null) out.add(cand);
         return out;
     }
     boolean correctionIsConfident(String w, List<String> cands) {
@@ -2453,11 +2484,11 @@ public class SleekImeService extends InputMethodService {
                 // (clips, emoji, snippets, tools). Original layout
                 // code, Sleek colors; no Google assets.
                 toolbar.add(new Key(mode == MODE_HUB ? "✕" : "✦", "hub"));
-                if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                if (incognito()) toolbar.add(new Key("◐", "incognito"));
                 for (int si = 0; si < suggCount(); si++)
                     toolbar.add(new Key("", "sugg:" + si, 2.2f));
                 if (flag("patch_voice", true))
-                    toolbar.add(new Key("🎤", "mic"));
+                    toolbar.add(new Key("◉", "mic"));
                 toolbar.add(new Key("⌄", "hide"));
             } else if (hubToolbar() || hubEditing()) {
                 // One-button hub: hub + suggestion pills +
@@ -2479,12 +2510,12 @@ public class SleekImeService extends InputMethodService {
                         for (int si = 0; si < suggCount(); si++)
                             toolbar.add(new Key("", "sugg:" + si, 2.2f));
                     }
-                    if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                    if (incognito()) toolbar.add(new Key("◐", "incognito"));
                     toolbar.add(hub);
                     toolbar.add(new Key("⌄", "hide"));
                 } else {
                     toolbar.add(hub);
-                    if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                    if (incognito()) toolbar.add(new Key("◐", "incognito"));
                     if (!flag("patch_voice_compact", false) || quickPasteValid()) {
                         for (int si = 0; si < suggCount(); si++)
                             toolbar.add(new Key("", "sugg:" + si, 2.2f));
@@ -2495,13 +2526,13 @@ public class SleekImeService extends InputMethodService {
             int tc=flag("patch_toolbar_count",true)?Math.max(3,Math.min(7,Prefs.i(getContext(),"toolbarCount",5))):5;
             // Legacy pinned toolbar: icon cluster | prediction pills |
             // ⋯ quick actions | hide. Count/order prefs preserved.
-            String[][] icons={{"😀","emoji","patch_emoji"},{"📋","clip","patch_clip_toolbar"},
-                    {"🎤","mic","patch_voice"},{"✂","snippets","patch_snippets"},
+            String[][] icons={{"☺","emoji","patch_emoji"},{"▭","clip","patch_clip_toolbar"},
+                    {"◉","mic","patch_voice"},{"✂","snippets","patch_snippets"},
                     {"⚙","settings","patch_backup"}};
             if (flag("patch_toolbar_order",true)) {
                 int ord = Math.max(0, Math.min(2, Prefs.i(getContext(), "toolbarOrder", 0)));
-                if (ord == 1) icons = new String[][]{{"📋","clip","patch_clip_toolbar"},{"😀","emoji","patch_emoji"},{"🎤","mic","patch_voice"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
-                else if (ord == 2) icons = new String[][]{{"🎤","mic","patch_voice"},{"📋","clip","patch_clip_toolbar"},{"😀","emoji","patch_emoji"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
+                if (ord == 1) icons = new String[][]{{"▭","clip","patch_clip_toolbar"},{"☺","emoji","patch_emoji"},{"◉","mic","patch_voice"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
+                else if (ord == 2) icons = new String[][]{{"◉","mic","patch_voice"},{"▭","clip","patch_clip_toolbar"},{"☺","emoji","patch_emoji"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
             }
             int slots=0;
             for(String[] icn:icons){
@@ -2511,7 +2542,7 @@ public class SleekImeService extends InputMethodService {
                     : flag(icn[2],true);
                 if(on){toolbar.add(new Key(icn[0],icn[1]));slots++;}
             }
-            if(incognito())toolbar.add(new Key("🕶", "incognito"));
+            if(incognito())toolbar.add(new Key("◐", "incognito"));
             if(!flag("patch_voice_compact",false)||quickPasteValid()){for (int si = 0; si < suggCount(); si++) toolbar.add(new Key("", "sugg:" + si, 2.2f));}
             if(flag("patch_toolbar_menu",true))toolbar.add(new Key(toolbarExpanded ? "✕" : "⋯", "toolbarmenu"));
             toolbar.add(new Key("⌄", "hide"));
@@ -2521,7 +2552,7 @@ public class SleekImeService extends InputMethodService {
                     toolbar2.add(new Key("Copy", "edit:copy"));
                     toolbar2.add(new Key("Cut", "edit:cut"));
                     toolbar2.add(new Key("Paste", "edit:paste"));
-                    toolbar2.add(new Key("📋", "clip"));
+                    toolbar2.add(new Key("▭", "clip"));
                     toolbar2.add(new Key("◀", "cursor:-1"));
                     toolbar2.add(new Key("▶", "cursor:1"));
                     toolbar2.add(new Key("⌦", "fwddel"));
@@ -2531,8 +2562,8 @@ public class SleekImeService extends InputMethodService {
                     if (flag("patch_text_tools",true)) { toolbar2.add(new Key("AA", "case:upper")); toolbar2.add(new Key("aa", "case:lower")); toolbar2.add(new Key("Aa", "case:title")); }
                     if (flag("patch_numpad",true)) toolbar2.add(new Key("123", "numpad"));
                     if (flag("patch_kaomoji",true)) toolbar2.add(new Key("(^_^)", "kaomoji"));
-                    if (flag("patch_per_app",true)) toolbar2.add(new Key("🚫💡", "appoff"));
-                    toolbar2.add(new Key("🕶", "incognito"));
+                    if (flag("patch_per_app",true)) toolbar2.add(new Key("⊘", "appoff"));
+                    toolbar2.add(new Key("◐", "incognito"));
                 }
             }
             }
@@ -3221,6 +3252,10 @@ public class SleekImeService extends InputMethodService {
             // key; the GPU clipped, the CPU did not. Skip keys
             // outside the clip bounds (pad for halo/preview bleed).
             canvas.getClipBounds(clipRect);
+            p.setStyle(Paint.Style.FILL); p.setColor(col[4]); p.setAlpha(36);
+            canvas.drawRect(kbLeft + gap, toolbarH - dp(1),
+                    kbRight - gap, toolbarH, p);
+            p.setAlpha(255);
             float clipPad = dp(40);
             for (Key k : toolbar)
                 if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
@@ -3635,6 +3670,8 @@ public class SleekImeService extends InputMethodService {
                 p.setAlpha(255); p.setStyle(Paint.Style.FILL);
             }
             int labelColor = isAccentKey && prog == 0f ? col[5] : col[3];
+            if (isToolbar && !k.id.startsWith("sugg:"))
+                labelColor = k.id.equals("hub") ? col[5] : col[4];
             if (isPressed || prog > 0.25f)
                 labelColor = AppearanceTools.readableLabel(fill, labelColor);
             drawKeyLabel(canvas, k, r, col, isAccentKey, prog, labelColor);
@@ -3649,6 +3686,11 @@ public class SleekImeService extends InputMethodService {
             if (label.isEmpty()) return;
             float textScale = cfgKeyText / 100f;
             float size = dp(19) * textScale;
+            if (k.id.equals("hub") || k.id.equals("mic") || k.id.equals("hide")
+                    || k.id.equals("toolbarmenu") || k.id.equals("incognito")
+                    || k.id.equals("emoji") || k.id.equals("clip")
+                    || k.id.equals("snippets") || k.id.equals("settings"))
+                size = dp(16) * textScale;
             if (label.length() > 3) size = dp(13) * textScale;
             if (label.length() > 12) size = dp(12) * textScale;
             if (mode == MODE_EMOJI && k.id.startsWith("char:"))

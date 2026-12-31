@@ -4,8 +4,8 @@ public class SettingsCatalogTest{
  static int n=0,f=0;
  static void ok(boolean c,String name){n++;if(!c){f++;System.out.println("FAIL "+name);}}
  public static void main(String[] a){
-  ok(SettingsCatalog.TABS.length==12,"12 gboard-style categories");
-  ok(SettingsCatalog.TAB_ICONS.length==12,"category icons match");
+  ok(SettingsCatalog.TABS.length==8,"8 plain categories");
+  ok(SettingsCatalog.TAB_ICONS.length==8,"category icons match");
   ok(SettingsCatalog.TAB_SUB.length==SettingsCatalog.TABS.length,"tab subs match");
   // every section in exactly one tab, no duplicate sections
   Set<String> seen=new HashSet<>();
@@ -18,19 +18,19 @@ public class SettingsCatalogTest{
   }
   // correlating homes
   ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Clipboard")].equals("Clipboard"),"clipboard own tab");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Toolbar & hub")].equals("Toolbar & hub"),"toolbar own category");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Toolbar & hub")].equals("Toolbar & editing"),"toolbar with editing");
   ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Advanced")].equals("Advanced"),"advanced category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Autocorrect")].equals("Typing"),"autocorrect in typing");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Glide typing")].equals("Glide typing"),"glide own category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Languages & layout")].equals("Languages"),"languages category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Theme")].equals("Theme"),"theme category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Voice typing")].equals("Voice typing"),"voice category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Emoji")].equals("Emoji"),"emoji category");
-  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Preferences")].equals("Preferences"),"preferences category");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Autocorrect")].equals("Typing & correction"),"autocorrect in typing");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Glide typing")].equals("Typing & correction"),"glide in typing");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Languages & layout")].equals("Languages & layout"),"languages category");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Theme")].equals("Look & size"),"theme in look");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Voice typing")].equals("Emoji & voice"),"voice with emoji");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Emoji")].equals("Emoji & voice"),"emoji category");
+  ok(SettingsCatalog.TABS[SettingsCatalog.tabForSection("Preferences")].equals("Look & size"),"preferences in look");
     ok(SettingsCatalog.tabForSection(null)==0,"null section safe");
   ok(SettingsCatalog.tabForSection("nope")==0,"unknown section safe");
   ok(SettingsCatalog.clampTab(-3)==0,"clamp tab low");
-  ok(SettingsCatalog.clampTab(99)==11,"clamp tab high");
+  ok(SettingsCatalog.clampTab(99)==7,"clamp tab high");
   // slider specs shipped in v0.17.0
   int[][] sliders={{62,135,86},{75,135,94},{0,12,3},{0,48,4},{0,24,10},
    {200,700,300},{60,100,100},{70,140,100},{0,100,30},{0,4,1},
@@ -53,6 +53,12 @@ public class SettingsCatalogTest{
   ok(SettingsCatalog.matches("","Autocorrect","Autocorrect","fixes"),"empty query matches");
   ok(SettingsCatalog.matches("clip","Clipboard","Quick Paste Chip","copy pops up"),"clip search");
   ok(SettingsCatalog.matches("toolbar hub","Toolbar & hub","One-Button Hub Toolbar","one button"),"multi word tab search");
+  ok(SettingsCatalog.matches("mic","Voice typing","Voice Typing Button","phone does the listening"),"mic alias finds voice");
+  ok(SettingsCatalog.matches("colour","Theme","Monet (Material You)","palette from wallpaper"),"colour alias finds monet");
+  ok(SettingsCatalog.matches("swipe","Glide typing","Glide Typing","through the letters"),"swipe alias finds glide");
+  ok(SettingsCatalog.matches("paste","Clipboard","Quick Paste Chip","copy pops up"),"paste alias finds clip");
+  ok(SettingsCatalog.migrateTab(2)==1&&SettingsCatalog.migrateTab(11)==7&&SettingsCatalog.migrateTab(99)==2,"old category migration");
+  ok(SettingsCatalog.tabForName("Clipboard")==5&&SettingsCatalog.tabForName("nope")==-1,"category by name");
   ok(SettingsCatalog.matches("advanced","Advanced","Dev Tab","diagnostics"),"root search finds dev");
   ok(!SettingsCatalog.matches("banana","Autocorrect","Autocorrect","fixes"),"no match");
   ok(SettingsCatalog.matches(null,"Typing","Autocorrect","fixes"),"null query safe");

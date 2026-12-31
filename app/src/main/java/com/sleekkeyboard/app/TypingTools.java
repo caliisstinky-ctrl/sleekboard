@@ -285,6 +285,11 @@ public final class TypingTools {
    out.add(a.endsWith("y")&&a.length()>2&&!isVowel(a.charAt(a.length()-2))?a.substring(0,a.length()-1)+"ily":a.endsWith("le")?a.substring(0,a.length()-1)+"y":a+"ly");
    out.add(a+"ness");
   }
+  // Long everyday words: correction can only fix toward a word the
+  // dictionary knows, and these were missing (installation,
+  // congratulations, relationship...). Plurals/ly forms generated.
+  String longWords="installation congratulations separately embarrassing friendship relationship interesting wonderful supposedly absolutely forgotten hopeful careful hopefully beautiful everything something together important different understand remembering notification notifications autocorrect keyboard settings prediction dictionary environment government experience immediately necessary successful restaurant pronunciation recommended maintenance knowledge basically actually probably especially definitely unfortunately separately occasion accommodate questionnaire similar vegetarian wherever tomorrow yesterday calendar believe achieve liaison possession referring repetition vacuum writing language library finally really weird because friend people welcome message install update download account password username profile permission wallpaper launcher browser computer network website toolbar suggestion correction birthday holiday vacation breakfast kitchen bathroom apartment student teacher doctor sister brother family morning evening weekend afternoon somebody everybody nobody anybody somewhere everywhere anywhere nowhere however whatever whenever wherever whoever therefore otherwise meanwhile instead besides finally recently probably certainly definitely absolutely completely totally really actually basically literally honestly seriously hopefully luckily unfortunately fortunately suddenly quickly slowly carefully easily happily sadly angry hungry tired ready sorry please thanks hello congrats awesome amazing wonderful beautiful terrible horrible fantastic incredible unbelievable impossible possible necessary important different difficult easy simple strong weak happy sad funny serious careful dangerous safe sorry glad afraid proud brave polite kind friendly lovely lonely silly honest single double married available public private personal local national general specific certain similar recent current previous serious special regular normal formal casual official legal illegal medical mental physical social political economic historical cultural natural human animal plant water fire earth air wind rain snow storm thunder lightning rainbow sunshine moonlight starlight daylight midnight tonight tomorrow yesterday weekend weekday holiday birthday anniversary celebration graduation wedding funeral hospital pharmacy medicine doctor nurse patient health disease illness injury accident emergency police officer teacher student principal school college university library museum theater cinema restaurant grocery supermarket shopping clothing fashion jewelry furniture kitchen bathroom bedroom living dining garden garage basement upstairs downstairs neighbor neighborhood community city town village country state nation world planet universe galaxy ocean river lake mountain forest desert island beach coast valley bridge tunnel highway street avenue boulevard airport station terminal platform ticket passport luggage baggage journey travel vacation adventure experience memory remember forget understand believe imagine realize recognize remember describe explain discuss decide choose prefer suggest recommend complain apologize introduce invite celebrate congratulate appreciate respect admire enjoy prefer hate love like want need hope wish expect promise agree disagree argue discuss explain describe mention remind warn advise suggest offer refuse accept receive send bring take carry catch throw kick hit push pull open close start finish begin continue stop wait stay leave arrive return enter exit cross climb jump run walk swim fly drive ride travel visit meet talk speak listen hear see look watch feel smell taste touch think know learn teach study read write draw sing dance play work rest sleep wake dream laugh cry smile shout whisper scream";
+  for(String w:longWords.split(" "))out.add(w);
   return out.toArray(new String[0]);
  }
  private static boolean isVowel(char c){return "aeiou".indexOf(c)>=0;}
@@ -450,6 +455,8 @@ public final class TypingTools {
    boolean ctx=learnedNext!=null&&learnedNext.contains(cand);
    boolean nxt=nextWords!=null&&nextWords.contains(cand);
    double score=d+firstLetterPenalty(lw,cand)+Math.log1p(i)/40.0
+     +(lw.length()>=7?Math.abs(cand.length()-lw.length())*0.25:0)
+     +(lw.startsWith(cand)?-0.3:0)
      +(ctx?-0.8:nxt?-0.5:0)+(COMMON.contains(cand)?-0.108:0);
    scored.add(new Candidate(cand,d,score,COMMON.contains(cand),ctx||nxt));
   }
@@ -497,12 +504,18 @@ public final class TypingTools {
   int st=Math.max(0,Math.min(2,strength));
   double marginAdj=st==0?0.25:st==2?-0.08:0;
   double capAdj=st==0?-0.15:st==2?0.15:0;
-  if(cands.size()==1)return d<=1.05+capAdj;
+  if(cands.size()==1)return d<=1.05+capAdj||(len>=7&&d<=2.05+capAdj);
   if(d<=0.62+capAdj)return margin>=0.05+marginAdj||best.common||best.context;
   if(d<=1.0+capAdj&&len>=4)
    return margin>=0.12+marginAdj||best.common||best.context;
   if(d<=1.35+capAdj&&len>=5)return margin>=0.30+marginAdj;
   if(d<=1.7+capAdj&&len>=6)return margin>=0.45+marginAdj;
+  // Long words carry more signal: one clear leader at moderate
+  // distance is a safe fix (rembering -> remembering, d=2).
+  double distMargin=cands.size()>1?cands.get(1).dist-d:99;
+  if(len>=8&&d<=2.05+capAdj)
+   return margin>=0.30+marginAdj||distMargin>=0.5;
+  if(len>=7&&d<=1.35+capAdj)return margin>=0.10+marginAdj;
   if(d<=2.2+capAdj&&len>=8)return margin>=0.60+marginAdj;
   return false;
  }

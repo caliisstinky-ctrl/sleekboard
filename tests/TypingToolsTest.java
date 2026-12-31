@@ -99,6 +99,32 @@ public class TypingToolsTest{
        TypingTools.FIXES.containsKey(t[0]),1),
      "typo "+t[0]+" -> "+t[1]+" got "+c);
   }
+  // long-word correction: target must exist + confidence must fire
+  String[][] longTable={{"autocorect","autocorrect"},{"keybaord","keyboard"},
+   {"notificaton","notification"},{"instalation","installation"},
+   {"congratulationss","congratulations"},{"unfortunatley","unfortunately"},
+   {"seperately","separately"},{"embarassing","embarrassing"},
+   {"freindship","friendship"},{"relatonship","relationship"},
+   {"intersting","interesting"},{"wonderfull","wonderful"},
+   {"supposably","supposedly"},{"absolutley","absolutely"},
+   {"forgoten","forgotten"},{"carefull","careful"},{"hopefull","hopeful"},
+   {"rembering","remembering"},{"somehting","something"},
+   {"everyhting","everything"},{"togehter","together"},
+   {"importnat","important"},{"diffrent","different"},
+   {"understnad","understand"},{"beautful","beautiful"},
+   {"definitley","definitely"},{"probally","probably"},
+   {"notifcations","notifications"},{"setttings","settings"},
+   {"predctions","predictions"},{"autocorrectt","autocorrect"}};
+  for(String[] t:longTable){
+   java.util.List<TypingTools.Candidate> c=
+    TypingTools.rankedCorrections(t[0],null,null,null,null,null,null,null);
+   ok(!c.isEmpty()&&c.get(0).word.equals(t[1])
+     &&TypingTools.correctionConfident(t[0],c,
+       TypingTools.FIXES.containsKey(t[0]),1),
+     "long typo "+t[0]+" -> "+t[1]+" got "+c);
+  }
+  ok(TypingTools.rankedCorrections("congrats",null,null,null,null,null,null,null).isEmpty(),
+   "slang congrats kept");
   // dictionary expanded + deduped, tech vocab present
   ok(TypingTools.DICTIONARY.length>3000,"dictionary expanded "+TypingTools.DICTIONARY.length);
   ok(TypingTools.DICTIONARY.length==TypingTools.DICT_SET.size(),"dictionary deduped");

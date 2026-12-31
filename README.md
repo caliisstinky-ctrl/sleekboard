@@ -1,9 +1,35 @@
-# sleekboard v0.18.6
+# sleekboard v0.18.7
 yeah it's a keyboard. gboard vibes, my code tho. clean sleek dark-glass default (true black panel, violet-glass
 keys), pink is just a tiny accent, don't start.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.18.7 — long words, clean toolbar, simple settings:
+
+- autocorrect actually corrects long words now: ~350 everyday long
+  words added (installation, congratulations, separately,
+  embarrassing, relationship, unfortunately...), long-word
+  confidence + length/prefix scoring fixed. 31-case long-typo test
+  table (autocorect, keybaord, notificaton, unfortunatley,
+  freindship, rembering...) all top-hit + confident.
+- toolbar cleaned: monochrome glyphs (no color emoji row), muted
+  icons with accent hub, hairline under the strip, preview matches
+  the real strip. all toolbar controls in one card at the top of
+  Toolbar & editing — style, hub side, icon count, order.
+- settings simplified, nothing removed: 12 overlapping categories
+  -> 8 plain ones (Languages & layout, Look & size, Typing &
+  correction, Suggestions & dictionary, Toolbar & editing,
+  Clipboard, Emoji & voice, Advanced). flat group headings instead
+  of nested collapsibles, compact rows, search understands mic /
+  colour / swipe / paste / spelling, result counts, category shown
+  on search hits, upgrade reopens your old category. all 92
+  settings kept, audit-verified.
+- faster: completions scan one first-letter bucket with top-3
+  selection (no full-dict scan/sort per keystroke), settings
+  preview only where it helps + slider preview coalesced.
+- installs over v0.18.6, same signer, settings/dictionary/emails
+  kept, no INTERNET permission.
 
 new in v0.18.6 — monet fixed, clean default, flat keys:
 - monet actually works: wallpaper colors are read first (some

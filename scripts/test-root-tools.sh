@@ -2,7 +2,7 @@
 # Off-device logic tests for the Root tab helpers (pure Java, no Android).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/default-java}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/workspace/jdk/current}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -179,7 +179,7 @@ grep -q 'patch_space_anim' "$IME" || fail11 "space preset animation toggle not w
 grep -q 'spaceTicker' "$IME" || fail11 "space preset ticker missing"
 grep -q 'stopSpaceTicker' "$IME" || fail11 "space ticker pause on hide missing"
 [ "$(grep -c 'SPACE_PRESET_NAMES = {' app/src/main/java/com/sleekkeyboard/app/AppearanceTools.java)" = "1" ] || fail11 "preset names missing"
-grep -q '"Languages", "Preferences", "Theme", "Typing"' app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java || fail11 "gboard-style categories missing"
+grep -q '"Languages & layout", "Look & size", "Typing & correction"' app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java || fail11 "plain categories missing"
 grep -q 'settingsCategoryOpen' "$MAIN" || fail11 "category list/detail missing"
 grep -q 'ic_stat_sleekboard' app/src/main/java/com/sleekkeyboard/app/RootWatcherService.java || fail11 "notification icon not wired"
 [ -f app/src/main/res/drawable/ic_stat_sleekboard.xml ] || fail11 "notification icon asset missing"
@@ -226,3 +226,27 @@ grep -q 'flagCache' "$IME" || fail13 "flag cache missing"
 grep -q 'colCache' "$IME" || fail13 "draw colors cache missing"
 grep -q 'case "patch_monet"' "$MAIN" || fail13 "monet live readout missing"
 echo "ok - static audit: v0.18.6 monet/flat/studio/lag"
+
+# --- v0.18.7 static audit: long words, clean toolbar, simple settings, lag ---
+fail14(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'long typo' tests/TypingToolsTest.java || fail14 "long-word tests missing"
+grep -q 'toolbarCard(col)' "$MAIN" || fail14 "toolbar settings card missing"
+grep -q 'new Key("◉", "mic")' "$IME" || fail14 "clean mic glyph missing"
+grep -q 'groupHeader(sec' "$MAIN" || fail14 "flat settings groups missing"
+grep -q 'settingsCategory' "$MAIN" || fail14 "category name persistence missing"
+grep -q 'migrateTab' app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java || fail14 "category migration missing"
+grep -q 'DICT_BY_FIRST' "$IME" || fail14 "completion index missing"
+grep -q 'previewRun' "$MAIN" || fail14 "preview coalescing missing"
+python3 - <<'PYEOF' || fail14 "settings kept audit"
+import re, collections, sys
+main=open('app/src/main/java/com/sleekkeyboard/app/MainActivity.java').read()
+cat=open('app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java').read()
+settings=re.findall(r'\{"([^"]+)","([^"]+)","([^"]+)","([01])"',main)
+sections=set(re.findall(r'\{"([^"]+)", "\d+"\}',cat))
+keys=[k for _,_,k,_ in settings]
+orphans=[s for s,_,_,_ in settings if s not in sections]
+dupes=[k for k,v in collections.Counter(keys).items() if v>1]
+print(f"v0.18.7 settings audit: {len(settings)} settings kept, {len(sections)} groups, orphans={orphans}, dupes={dupes}")
+sys.exit(1 if len(settings)!=92 or orphans or dupes else 0)
+PYEOF
+echo "ok - static audit: v0.18.7 long words/toolbar/settings/lag"
