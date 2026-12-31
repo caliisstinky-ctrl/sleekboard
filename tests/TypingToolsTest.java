@@ -48,6 +48,110 @@ public class TypingToolsTest{
   // diagnostics
   TypingTools.Diag.clear();TypingTools.Diag.spaceDown();TypingTools.Diag.spaceCommit("test");
   ok(TypingTools.Diag.report().contains("commits=1"),"diag report");
+  // correct-on-space toggle
+  ok(TypingTools.shouldCorrectOnEnding(" ",true),"space corrects when on");
+  ok(!TypingTools.shouldCorrectOnEnding(" ",false),"space never corrects when off");
+  ok(TypingTools.shouldCorrectOnEnding(".",false),"punct still corrects");
+  ok(TypingTools.shouldCorrectOnEnding(",",false),"comma still corrects");
+  ok(!TypingTools.shouldCorrectOnEnding("a",true),"letter ending no correct");
+  ok(!TypingTools.shouldCorrectOnEnding(null,true),"null ending safe");
+  // spelled-out auto-protect
+  ok(TypingTools.deliberateSpelling("phantom",2,false),"edited twice = spelled out");
+  ok(!TypingTools.deliberateSpelling("phantom",1,false),"one edit not enough");
+  ok(TypingTools.deliberateSpelling("phantom",0,true),"undone fix = spelled out");
+  ok(!TypingTools.deliberateSpelling("hi",5,true),"short word not protected");
+  ok(!TypingTools.deliberateSpelling(null,5,true),"null word safe");
+  // accidentally saved misspellings
+  java.util.Set<String> dict=new java.util.HashSet<>(Arrays.asList("the","hello","keyboard","friend","phantom","receive"));
+  java.util.Map<String,String> fixes=new java.util.HashMap<>();fixes.put("teh","the");fixes.put("recieve","receive");
+  ok("the".equals(TypingTools.likelyMisspelling("teh",3,dict,fixes)),"known typo flagged");
+  ok("hello".equals(TypingTools.likelyMisspelling("helo",2,dict,fixes)),"one-slip learned flagged");
+  ok(TypingTools.likelyMisspelling("teh",99,dict,fixes)==null,"explicit star word kept");
+  ok(TypingTools.likelyMisspelling("phantom",2,dict,fixes)==null,"real word kept");
+  ok(TypingTools.likelyMisspelling("user",5,dict,fixes)==null,"name/slang kept");
+  dict.add("call");
+  ok(TypingTools.likelyMisspelling("user",5,dict,fixes)==null,"cali not flagged as call");
+  ok("friend".equals(TypingTools.likelyMisspelling("freind",2,dict,fixes)),"transposition learned flagged");
+  ok(TypingTools.likelyMisspelling("sleekboard",2,dict,fixes)==null,"far word kept");
+  ok(TypingTools.likelyMisspelling("don't",2,dict,fixes)==null,"contraction kept");
+  // prediction subsequence
+  ok(TypingTools.subsequence("helo","hello"),"dropped letter subsequence");
+  ok(TypingTools.subsequence("kybrd","keyboard"),"scrambled-drop subsequence");
+  ok(!TypingTools.subsequence("xyz","hello"),"no subsequence");
+  ok(!TypingTools.subsequence("ello","hello"),"first letter must match");
+  // v0.18.4 correction perfection: typo table must fix confidently
+  String[][] typoTable={{"teh","the"},{"recieve","receive"},{"realy","really"},
+   {"happend","happened"},{"writting","writing"},{"finaly","finally"},
+   {"helo","hello"},{"sory","sorry"},{"mony","money"},{"hungy","hungry"},
+   {"keybord","keyboard"},{"mesage","message"},{"instal","install"},
+   {"updte","update"},{"versoin","version"},{"setings","settings"},
+   {"corect","correct"},{"predction","prediction"},{"dictinary","dictionary"},
+   {"welcom","welcome"},{"goin","going"},{"makin","making"},{"readin","reading"},
+   {"thnaks","thanks"},{"pleese","please"},{"becuse","because"},
+   {"freind","friend"},{"tomorow","tomorrow"},{"goverment","government"},
+   {"libary","library"},{"langage","language"},{"peopel","people"},
+   {"wierd","weird"},{"rember","remember"}};
+  for(String[] t:typoTable){
+   java.util.List<TypingTools.Candidate> c=
+    TypingTools.rankedCorrections(t[0],null,null,null,null,null,null,null);
+   ok(!c.isEmpty()&&c.get(0).word.equals(t[1])
+     &&TypingTools.correctionConfident(t[0],c,
+       TypingTools.FIXES.containsKey(t[0]),1),
+     "typo "+t[0]+" -> "+t[1]+" got "+c);
+  }
+  // dictionary expanded + deduped, tech vocab present
+  ok(TypingTools.DICTIONARY.length>3000,"dictionary expanded "+TypingTools.DICTIONARY.length);
+  ok(TypingTools.DICTIONARY.length==TypingTools.DICT_SET.size(),"dictionary deduped");
+  for(String w:new String[]{"install","update","settings","version","correct",
+    "prediction","dictionary","welcome","download","upload","account","user"})
+   ok(TypingTools.DICT_SET.contains(w),"dict has "+w);
+  // valid words not mangled
+  for(String w:new String[]{"user","phantom","sleek","hello","cat","form","from",
+    "install","settings","welcome","weird"})
+   ok(TypingTools.rankedCorrections(w,null,null,null,null,null,null,null).isEmpty(),
+     "valid kept "+w);
+  // first-letter penalty: rember -> remember, not member
+  ok(TypingTools.firstLetterPenalty("rember","member")>0,"first letter penalized");
+  ok(TypingTools.firstLetterPenalty("hte","the")==0,"transposition not penalized");
+  // capitalized names protected before correction
+  ok(TypingTools.isCapitalizedName("Cali",false,true)==false,"dict name not flagged");
+  ok(TypingTools.isCapitalizedName("Martinez",false,false),"name mid-sentence");
+  ok(!TypingTools.isCapitalizedName("Martinez",true,false),"sentence start not name");
+  ok(!TypingTools.isCapitalizedName("martinez",false,false),"lowercase not name");
+  // learned substitution typo loses immunity; explicit star kept
+  java.util.Map<String,Integer> ud=new java.util.HashMap<>();ud.put("hellp",5);
+  ok("hello".equals(TypingTools.likelyMisspelling("hellp",5,
+    TypingTools.DICT_SET,TypingTools.FIXES)),"substitution typo flagged");
+  ok(!TypingTools.rankedCorrections("hellp",ud,null,null,null,null,null,null).isEmpty(),
+   "learned substitution still correctable");
+  ok(TypingTools.likelyMisspelling("hellp",99,
+    TypingTools.DICT_SET,TypingTools.FIXES)==null,"star word kept");
+  ok(TypingTools.likelyMisspelling("sara",5,
+    TypingTools.DICT_SET,TypingTools.FIXES)==null,"name sara kept");
+  // saved emails: detect / extract / rank / dedupe / learn
+  ok(TypingTools.isEmail("cali@example.com"),"email valid");
+  ok(!TypingTools.isEmail("cali@example"),"email needs tld");
+  ok(!TypingTools.isEmail("cali@@example.com"),"email one @");
+  ok(!TypingTools.isEmail("@example.com"),"email local required");
+  ok(!TypingTools.isEmail("cali@.com"),"email domain required");
+  ok(TypingTools.extractEmails("mail Cali@Example.com, or bob@test.org.")
+    .equals(Arrays.asList("cali@example.com","bob@test.org")),"extract emails");
+  long now2=System.currentTimeMillis();
+  java.util.List<TypingTools.EmailEntry> emails=new ArrayList<>();
+  emails=TypingTools.learnEmail(emails,"Cali@Example.com",now2-86400000L,50);
+  emails=TypingTools.learnEmail(emails,"cali@example.com",now2,50);
+  emails=TypingTools.learnEmail(emails,"bob@test.org",now2,50);
+  ok(emails.size()==2,"email dedupe case-insensitive");
+  ok(TypingTools.rankEmails("cal",emails,now2,3)
+    .equals(Arrays.asList("cali@example.com")),"email prefix rank");
+  ok(TypingTools.rankEmails("cali@ex",emails,now2,3)
+    .equals(Arrays.asList("cali@example.com")),"email domain rank");
+  ok(TypingTools.rankEmails("cali@example.com",emails,now2,3).isEmpty(),
+   "complete email not re-suggested");
+  ok(TypingTools.parseEmails(TypingTools.serializeEmails(emails)).size()==2,
+   "email serialize roundtrip");
+  ok("cali@ex".equals(TypingTools.emailFragment("write cali@ex")),
+   "email fragment");
   System.out.println("TypingToolsTest "+(n-f)+"/"+n);
   if(f>0)System.exit(1);
  }

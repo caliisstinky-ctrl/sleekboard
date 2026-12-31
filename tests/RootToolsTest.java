@@ -170,18 +170,18 @@ public class RootToolsTest {
         // --- dictionary parse + merge ---
         List<RootTools.DictEntry> entries = RootTools.parseDictionaryText(
                 "# Gboard Dictionary version:1\n" +
-                "addr\tExample City, ST\ten-US\n" +
+                "addr\tMartinez, CA\ten-US\n" +
                 "nihao\t你好\tzh-CN\n" +
                 "sleekboard\n" +
                 "\n");
         check(entries.size() == 3, "gboard dictionary text parse");
-        check(entries.get(0).shortcut.equals("addr") && entries.get(0).word.equals("Example City, ST"),
+        check(entries.get(0).shortcut.equals("addr") && entries.get(0).word.equals("Martinez, CA"),
                 "dictionary shortcut/word order");
         RootTools.DictMergeResult merged = RootTools.mergeDictionary(
                 "sleekboard:50,hello:10", ";ty=thank you", entries);
         check(merged.userDict.contains("sleekboard:50"), "merge keeps existing counts");
-        check(merged.userDict.contains("example:99"), "merge adds phrase words");
-        check(merged.addedShortcuts == 2 && merged.snippets.contains(";addr=Example City, ST"),
+        check(merged.userDict.contains("martinez:99"), "merge adds phrase words");
+        check(merged.addedShortcuts == 2 && merged.snippets.contains(";addr=Martinez, CA"),
                 "merge adds shortcut snippet");
         check(merged.skippedWords >= 1, "merge counts duplicates as skipped");
         RootTools.DictMergeResult mergedAgain = RootTools.mergeDictionary(

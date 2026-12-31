@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
  * Optional per-app keyboard watcher.
  *
  * Safety shape: off by default, started only from the Root tab (or at
- * boot only if Cali explicitly enabled both watcher + start-on-boot),
+ * boot only if User explicitly enabled both watcher + start-on-boot),
  * foreground detection uses Usage Access (never su polling), and root is
  * invoked only when the foreground app actually changes to one whose
  * rule/fallback keyboard differs from the current keyboard.
@@ -88,7 +88,7 @@ public class RootWatcherService extends Service {
             setStatus("watcher on — waiting for an app change");
             handler.post(tick);
         }
-        // Not sticky: if Android kills it, it stays dead until Cali
+        // Not sticky: if Android kills it, it stays dead until User
         // turns it back on (or the explicit start-on-boot option fires).
         return START_NOT_STICKY;
     }
@@ -118,7 +118,8 @@ public class RootWatcherService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         Notification notification = builder
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_stat_sleekboard)
+                .setColor(0xFFA86BFF)
                 .setContentTitle("SleekBoard per-app keyboards")
                 .setContentText("Watching for app changes. Root only runs when a rule needs a switch.")
                 .setContentIntent(openPi)

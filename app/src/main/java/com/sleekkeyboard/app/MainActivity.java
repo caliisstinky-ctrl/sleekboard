@@ -11,10 +11,14 @@ public class MainActivity extends Activity{
  java.util.List<RootTools.ThemeCandidate> pendingThemes=new ArrayList<>();
  java.util.List<RootTools.DictEntry> pendingDict=new ArrayList<>();String pendingDictSource="";
  static final int REQ_THEME_FILE=4101,REQ_DICT_FILE=4102,REQ_BACKUP_EXPORT=4103,REQ_BACKUP_IMPORT=4104,REQ_MODULE_ZIP=4105,REQ_ROOT_DATA_BACKUP=4106;
- String patchQuery="";String expandedPatch="";java.util.HashSet<String> openSections=new java.util.HashSet<>(java.util.Arrays.asList("Typing"));String openDropdown="";ScrollView pageScroll;String builtTab=null;HashMap<String,Integer> scrollByTab=new HashMap<>();LinearLayout previewHolder;int[] previewCol;boolean building=false,wantSearchFocus=false;Handler handler=new Handler();Runnable searchRun;
+ String patchQuery="";String expandedPatch="";java.util.HashSet<String> openSections=new java.util.HashSet<>(java.util.Arrays.asList("Autocorrect"));String openDropdown="";ScrollView pageScroll;String builtTab=null;HashMap<String,Integer> scrollByTab=new HashMap<>();LinearLayout previewHolder;int[] previewCol;boolean building=false,wantSearchFocus=false;Handler handler=new Handler();Runnable searchRun;
  int dp(float v){return(int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable glass(int fill,int stroke,float r){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(r));g.setStroke(dp(1),stroke);return g;}
  GradientDrawable fill(int c,float r){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(r));return g;}
+ // Sleek primary gradient: pink #FF6BCE -> violet #A86BFF (Figma tokens).
+ GradientDrawable gradient(float r){GradientDrawable g=new GradientDrawable(
+  GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xFFFF6BCE,0xFFA86BFF});
+  g.setCornerRadius(dp(r));return g;}
  int alpha(int c,int a){return Color.argb(a,Color.red(c),Color.green(c),Color.blue(c));}
  int onAccent(int c){return AppearanceTools.readableLabel(c,0xFFFFFFFF);}
  protected void onCreate(Bundle b){super.onCreate(b);installErrorLog();
@@ -50,36 +54,39 @@ public class MainActivity extends Activity{
  }
  protected void onResume(){super.onResume();build();}
  static final String[][] SETTINGS={
- {"Look & animation","Frosted Glass","patch_frosted","0","see-through keys and panel, slider in its options"},
- {"Look & animation","AMOLED Dark","patch_amoled","0","true black on any theme, no fake gray"},
- {"Look & animation","Rounded Keyboard Panel","patch_rounded_panel","1","round corners, slider does it"},
- {"Look & animation","Key Shape Selection","patch_key_shape","1","corner slider shapes the keys too"},
- {"Look & animation","Key Borders","patch_borders","1","thin borders on the keys, or not"},
- {"Look & animation","Spacebar Text / Icon","patch_space_logo","1","icon, custom text, both, or totally blank — options inside"},
+ {"Theme","Frosted Glass","patch_frosted","0","see-through keys and panel, slider in its options"},
+ {"Theme","Monet (Material You)","patch_monet","0","whole palette from your wallpaper colors, rides on any theme"},
+ {"Theme","3D Keycaps","patch_3d_keys","0","colored extruded key depth even when idle, 3d presets press deeper"},
+ {"Theme","AMOLED Dark","patch_amoled","0","true black on any theme, no fake gray"},
+ {"Theme","Rounded Keyboard Panel","patch_rounded_panel","1","round corners, slider does it"},
+ {"Theme","Key Shape Selection","patch_key_shape","1","corner slider shapes the keys too"},
+ {"Theme","Key Borders","patch_borders","0","off = clean gboard-style keys, on = thin borders"},
+ {"Theme","Spacebar Text / Icon","patch_space_logo","1","15 animated presets, icon, custom text, or blank — options inside"},
  {"Toolbar & hub","One-Button Hub Toolbar","patch_hub_toolbar","1","one ✦ button opens clips, emoji, snippets, tools and settings. off = pinned toolbar buttons"},
  {"Toolbar & hub","Second Toolbar Row","patch_second_toolbar","0","edit row just stays there"},
  {"Toolbar & hub","Toolbar Icon Count","patch_toolbar_count","1","how many toolbar icons, slider in its options"},
- {"Typing","Glide Typing","glide","1","swipe through the letters"},
+ {"Glide typing","Glide Typing","glide","1","swipe through the letters"},
  {"Prediction & dictionary","Suggestions","suggestions","1","word guesses up top"},
- {"Typing","Autocorrect","patch_autocorrect","1","teh→the on space. backspace right after = undo. never in passwords/emails/urls"},
- {"Typing","Learn My Words","patch_learn_words","1","type it twice, it learns it. stays on your phone"},
- {"Typing","Spell Shorthand Out","patch_expand","1","ur becomes your or you're by context. rn becomes right now, pls becomes please, and so on"},
- {"Typing","Typed Word in Top Bar","patch_typed_word","1","your typed word sits in the top bar. tap it to add it to your dictionary, hold it to remove it"},
- {"Privacy & system","Password Manager Inline Autofill","patch_autofill_inline","1","1password/bitwarden/google/proton chips above the keys. off = old menu. i never see your passwords"},
- {"Typing","Number Row","numberRow","0","numbers just stay up top"},
- {"Typing","Touch & Hold Numbers","patch_long_numbers","1","hold top row = numbers/symbols"},
- {"Typing","Hide Long-Press Accents","patch_hide_accents","0","hide the little hints on keys"},
- {"Typing","Up-Flick Uppercase","patch_upflick","1","flick up = capital"},
- {"Typing","Auto-Capitalize Sentences","patch_autocap","1","capital after . ! ? and at the start"},
- {"Typing","Double-Space Period","patch_double_space","1","double space = period"},
- {"Typing","Keep Manual Capitals","patch_keep_caps","1","guesses keep your capitals how you typed them"},
- {"Typing","Grammar Check (lite)","patch_grammar","1","calls out double words up top"},
- {"Typing","Simple Calculator","patch_calculator","1","type 12+3, tap =15, done"},
- {"Typing","Text Expander / Snippets","patch_snippets","1",";date ;time ;sig ;clip and yours"},
- {"Typing","Custom Symbols","patch_custom_symbols","1","more symbols in ?123"},
- {"Typing","Keypress Vibration Intensity","vibrate","1","how hard it buzzes, slider in its options"},
- {"Typing","Keypress Sound","patch_sound","0","clicky keys"},
- {"Typing","Key Popup Preview","patch_popup","1","big letter pops up when you press"},
+ {"Autocorrect","Autocorrect","patch_autocorrect","1","teh→the on space. backspace right after = undo. never in passwords/emails/urls"},
+ {"Prediction & dictionary","Learn My Words","patch_learn_words","1","type it twice, it learns it. stays on your phone"},
+ {"Prediction & dictionary","Remember Emails","patch_learn_emails","1","frequent emails suggested in the top bar, tap to insert. normal text fields only, never passwords or email logins. manage below in your dictionary"},
+ {"Autocorrect","Spell Shorthand Out","patch_expand","1","ur becomes your or you're by context. rn becomes right now, pls becomes please, and so on"},
+ {"Prediction & dictionary","Typed Word in Top Bar","patch_typed_word","1","your typed word sits in the top bar. tap it to add it to your dictionary, hold it to remove it"},
+ {"Advanced","Password Manager Inline Autofill","patch_autofill_inline","1","1password/bitwarden/google/proton chips above the keys. off = old menu. i never see your passwords"},
+ {"Preferences","Number Row","numberRow","0","numbers just stay up top"},
+ {"Typing aids","Touch & Hold Numbers","patch_long_numbers","1","hold top row = numbers/symbols"},
+ {"Typing aids","Hide Long-Press Accents","patch_hide_accents","0","hide the little hints on keys"},
+ {"Typing aids","Up-Flick Uppercase","patch_upflick","1","flick up = capital"},
+ {"Autocorrect","Auto-Capitalize Sentences","patch_autocap","1","capital after . ! ? and at the start"},
+ {"Autocorrect","Double-Space Period","patch_double_space","1","double space = period"},
+ {"Autocorrect","Keep Manual Capitals","patch_keep_caps","1","guesses keep your capitals how you typed them"},
+ {"Autocorrect","Grammar Check (lite)","patch_grammar","1","calls out double words up top"},
+ {"Typing aids","Simple Calculator","patch_calculator","1","type 12+3, tap =15, done"},
+ {"Typing aids","Text Expander / Snippets","patch_snippets","1",";date ;time ;sig ;clip and yours"},
+ {"Typing aids","Custom Symbols","patch_custom_symbols","1","★♥♪ arrows tucked in the =\\< page, ?123 stays clean"},
+ {"Preferences","Keypress Vibration Intensity","vibrate","1","how hard it buzzes, slider in its options"},
+ {"Preferences","Keypress Sound","patch_sound","0","clicky keys"},
+ {"Preferences","Key Popup Preview","patch_popup","1","big letter pops up when you press"},
  {"Clipboard","Clipboard Enhancements","patch_clip_enhance","1","clip history, only on your phone"},
  {"Clipboard","Longer Clipboard History","patch_clip_long","1","keep more clips, max 100"},
  {"Clipboard","Pinned Clipboard","patch_clip_pin","1","★ pin the ones you use a lot"},
@@ -91,52 +98,54 @@ public class MainActivity extends Activity{
  {"Editing & gestures","Cursor Trackpad","patch_trackpad","0","drag space like a trackpad"},
  {"Editing & gestures","Swipe Down Space to Hide","patch_swipe_hide","0","swipe space down = keyboard gone"},
  {"Editing & gestures","Swipe Down to Dismiss","patch_swipe_dismiss","1","swipe toolbar down = keyboard gone"},
- {"Emoji & voice","Voice Typing Button","patch_voice","1","mic button, phone does the listening"},
- {"Emoji & voice","Beep When Voice Stops","patch_voice_beep","0","little beep when voice stops"},
- {"Emoji & voice","Voice Auto-Punctuation","patch_voice_punct","1","voice gets capitals and periods"},
- {"Emoji & voice","Compact Voice Toolbar","patch_voice_compact","0","mic up front, guesses hidden"},
- {"Privacy & system","Incognito Toggle","patch_incognito","0","no history, no guesses while on"},
- {"Privacy & system","Always Incognito","patch_always_incognito","0","incognito every time, no asking"},
- {"Emoji & voice","Emoji Panel","patch_emoji","1","emoji panel, swipe through them"},
- {"Emoji & voice","Favemoji (pinned row)","patch_favemoji","1","★ your favorites on top"},
- {"Layout & size","Split Keyboard","patch_split","0","split down the middle, gap slider"},
- {"Layout & size","Full Keyboard Row","patch_full_row","0","esc/tab/ctrl/arrows row"},
- {"Layout & size","Accessibility Large Keys","patch_accessibility","0","bigger keys, bigger text"},
- {"Layout & size","One-Hand Mode","patch_onehand","1","shrink it left or right"},
- {"Layout & size","Custom Keyboard Height","patch_custom_height","1","height slider, way past stock"},
- {"Privacy & system","Backup & Restore","patch_backup","1","export and import your setup, copy-paste style, in its options"},
+ {"Voice typing","Voice Typing Button","patch_voice","1","mic button, phone does the listening"},
+ {"Voice typing","Beep When Voice Stops","patch_voice_beep","0","little beep when voice stops"},
+ {"Voice typing","Voice Auto-Punctuation","patch_voice_punct","1","voice gets capitals and periods"},
+ {"Voice typing","Compact Voice Toolbar","patch_voice_compact","0","mic up front, guesses hidden"},
+ {"Advanced","Incognito Toggle","patch_incognito","0","no history, no guesses while on"},
+ {"Advanced","Always Incognito","patch_always_incognito","0","incognito every time, no asking"},
+ {"Emoji","Emoji Panel","patch_emoji","1","emoji panel, swipe through them"},
+ {"Emoji","Favemoji (pinned row)","patch_favemoji","1","★ your favorites on top"},
+ {"Preferences","Split Keyboard","patch_split","0","split down the middle, gap slider"},
+ {"Languages & layout","Full Keyboard Row","patch_full_row","0","esc/tab/ctrl/arrows row"},
+ {"Preferences","Accessibility Large Keys","patch_accessibility","0","bigger keys, bigger text"},
+ {"Preferences","One-Hand Mode","patch_onehand","1","shrink it left or right"},
+ {"Preferences","Custom Keyboard Height","patch_custom_height","1","height slider, way past stock"},
+ {"Advanced","Backup & Restore","patch_backup","1","export and import your setup, copy-paste style, in its options"},
  {"Prediction & dictionary","Next-Word Prediction","patch_prediction","1","guesses the next word after space, like thank → you. tap options for the rest of prediction"},
  {"Clipboard","Clipboard on Toolbar","patch_clip_toolbar","1","clipboard button stays on the toolbar, tap for history and pins"},
  {"Clipboard","Quick Paste Chip","patch_quick_paste","1","copy something and a paste chip pops up in the top bar, tap it and it pastes. hold it to dismiss"},
  {"Toolbar & hub","Toolbar Quick Actions (⋯)","patch_toolbar_menu","1","the ⋯ button opens select, copy, cut, paste, cursor and settings"},
- {"Layout & size","Layouts (QWERTZ/AZERTY/Dvorak/Colemak)","patch_layouts","1","pick in its options, globe key cycles them"},
- {"Layout & size","Numeric Keypad","patch_numpad","1","123 pad in the ⋯ menu"},
- {"Layout & size","Floating / Resize","patch_floating","0","shrink the width and lift it off the bottom, sliders in options"},
- {"Layout & size","Landscape Height","patch_land_height","1","sideways gets its own height slider"},
+ {"Languages & layout","Layouts (QWERTZ/AZERTY/Dvorak/Colemak)","patch_layouts","1","pick in its options, globe key cycles them"},
+ {"Languages & layout","Numeric Keypad","patch_numpad","1","123 pad in the ⋯ menu"},
+ {"Preferences","Floating / Resize","patch_floating","0","shrink the width and lift it off the bottom, sliders in options"},
+ {"Preferences","Landscape Height","patch_land_height","1","sideways gets its own height slider"},
  {"Editing & gestures","Swipe Backspace = Delete Word","patch_swipe_delete","1","slide left from ⌫, word gone"},
  {"Editing & gestures","Accelerating Backspace","patch_fast_backspace","1","hold ⌫ and it speeds up smooth the longer you hold it, like gboard. off = steady repeat"},
  {"Editing & gestures","Undo / Redo Buttons","patch_undo_redo","1","in the ⋯ menu, second page"},
  {"Editing & gestures","Text Tools (case)","patch_text_tools","1","AA / aa / Aa on selected text or your word, ⋯ menu"},
- {"Typing","Smart Punctuation","patch_smart_punct","1","curly quotes, em dash, ellipsis, automatically"},
- {"Typing","Auto-Space After Punctuation","patch_auto_space_punct","0","space after . , ! ? for you"},
- {"Emoji & voice","Emoji Categories + Recents","patch_emoji_cats","1","faces, hearts, animals, food, stuff, plus recents"},
- {"Emoji & voice","Kaomoji / ASCII Faces","patch_kaomoji","1","( ^_^ ) and friends, ⋯ menu"},
+ {"Autocorrect","Smart Punctuation","patch_smart_punct","1","curly quotes, em dash, ellipsis, automatically"},
+ {"Autocorrect","Auto-Space After Punctuation","patch_auto_space_punct","0","space after . , ! ? for you"},
+ {"Emoji","Emoji Categories + Recents","patch_emoji_cats","1","faces, hearts, animals, food, stuff, plus recents"},
+ {"Emoji","Kaomoji / ASCII Faces","patch_kaomoji","1","( ^_^ ) and friends, ⋯ menu"},
  {"Prediction & dictionary","Emoji Prediction","patch_emoji_predict","1","type fire, get the fire emoji up top"},
  {"Clipboard","Clip Order + Preview Labels","patch_clip_labels","1","numbered clips, easier to eyeball"},
  {"Clipboard","Clipboard Retention","patch_clip_retention","1","clips expire after the hours you set, pins stay"},
- {"Emoji & voice","Voice Punctuation Commands","patch_voice_commands","1","say period, comma, new line while dictating"},
- {"Typing","Glide Trail","patch_glide_trail","1","see the line your finger draws"},
- {"Look & animation","Custom Accent Color","patch_custom_accent","0","your accent on any theme, palette in themes + its options"},
+ {"Voice typing","Voice Punctuation Commands","patch_voice_commands","1","say period, comma, new line while dictating"},
+ {"Glide typing","Glide Trail","patch_glide_trail","1","see the line your finger draws"},
+ {"Theme","Custom Accent Color","patch_custom_accent","0","your accent on any theme, palette in themes + its options"},
  {"Prediction & dictionary","Per-App Suggestions Off","patch_per_app","1","⋯ menu kills suggestions just in that app"},
- {"Layout & size","Globe / Layout Key","patch_globe","0","globe key swaps layouts from the bottom row"},
+ {"Languages & layout","Globe / Layout Key","patch_globe","0","globe key swaps layouts from the bottom row"},
  {"Toolbar & hub","Toolbar Order","patch_toolbar_order","1","clipboard first, emoji first, or mic first, in its options"},
- {"Look & animation","Key Press Animations","patch_key_anim","1","19 presets with color modes, dropdown + live demo below"},
- {"Look & animation","Animation on Toolbar","patch_anim_toolbar","1","toolbar and prediction pills animate too"},
- {"Look & animation","Release Animation","patch_anim_release","1","keys settle back instead of snapping off"},
- {"Typing","Hold Space = Keyboard Picker","patch_space_long_picker","0","off by default so a slow space tap always types a space. on = hold space opens picker"},
- {"Typing","Block Reverted Corrections","patch_block_reverted","1","backspace-undo a fix and that fix stays blocked"},
- {"Root & dev","Dev Tab","showDevTab","0","diagnostics, overlays, test bench and safe mode. hide it here or in the tab itself"},
- {"Look & animation","Uppercase Key Labels","patch_upper_labels","0","letters always wear capitals, typing stays normal"},
+ {"Theme","Key Press Animations","patch_key_anim","1","23 presets with color modes, dropdown + live demo below"},
+ {"Theme","Animation on Toolbar","patch_anim_toolbar","1","toolbar and prediction pills animate too"},
+ {"Theme","Release Animation","patch_anim_release","1","keys settle back instead of snapping off"},
+ {"Preferences","Hold Space = Keyboard Picker","patch_space_long_picker","0","off by default so a slow space tap always types a space. on = hold space opens picker"},
+ {"Autocorrect","Block Reverted Corrections","patch_block_reverted","1","backspace-undo a fix and that fix stays blocked"},
+ {"Autocorrect","Correct on Space","patch_correct_on_space","1","off = space never replaces your word, punctuation still fixes. suggestions stay"},
+ {"Autocorrect","Auto-Protect Spelled-Out Words","patch_auto_protect","1","edit a word letter by letter, undo a fix, or type a name mid-sentence and it stays exactly as typed"},
+ {"Advanced","Dev Tab","showDevTab","0","diagnostics, overlays, test bench and safe mode. hide it here or in the tab itself"},
+ {"Theme","Uppercase Key Labels","patch_upper_labels","0","letters always wear capitals, typing stays normal"},
  };
 
  void build(){
@@ -187,9 +196,9 @@ public class MainActivity extends Activity{
   }
   protected void onDraw(Canvas cv){
    int w=getWidth(),h=getHeight();
-   int style=Math.max(0,Math.min(18,Prefs.i(MainActivity.this,"animStyle",0)));
+   int style=Math.max(0,Math.min(22,Prefs.i(MainActivity.this,"animStyle",0)));
    int cmode=Math.max(0,Math.min(3,Prefs.i(MainActivity.this,"animColorMode",0)));
-   int speed=Math.max(25,Math.min(300,Prefs.i(MainActivity.this,"animSpeed",100)));
+   int speed=Math.max(25,Math.min(300,Prefs.i(MainActivity.this,"animSpeed",150)));
    float inten=Math.max(0,Math.min(200,Prefs.i(MainActivity.this,"animIntensity",100)))/100f;
    float glow=Math.max(0,Math.min(200,Prefs.i(MainActivity.this,"animGlow",100)))/100f;
    long dur=AppearanceTools.animDurationMs(speed);
@@ -262,10 +271,10 @@ public class MainActivity extends Activity{
      cv.drawRoundRect(r,dp(14),dp(14),p);p.setAlpha(255);p.setStyle(Paint.Style.FILL);}
     p.setColor(hot?AppearanceTools.readableLabel(fill,col[3]):col[3]);
     p.setTextSize(dp(20));p.setTextAlign(Paint.Align.CENTER);
-    p.setTypeface(Typeface.DEFAULT_BOLD);
+    p.setTypeface(Prefs.typeface(MainActivity.this,true));
     cv.drawText(keys[i],r.centerX(),r.centerY()+dp(7),p);
    }
-   p.setColor(col[4]);p.setTextSize(dp(11));p.setTypeface(Typeface.DEFAULT);
+   p.setColor(col[4]);p.setTextSize(dp(11));p.setTypeface(Prefs.typeface(MainActivity.this,false));
    cv.drawText(ANIM_NAMES[style]+"  •  "+speed+"% speed  •  glow "+Prefs.i(MainActivity.this,"animGlow",100)+"%",w/2,h-dp(10),p);
    if(running&&isShown())postInvalidateDelayed(16);
   }
@@ -298,7 +307,7 @@ public class MainActivity extends Activity{
    // mini keys floating right-bottom
    String[] keys={"Q","W","E","R","T"};
    float kw=dp(30),kh=dp(26),gap=dp(5),x0=w-(kw+gap)*keys.length-dp(18),y0=h-kh-dp(16);
-   p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(11));p.setTypeface(Typeface.DEFAULT_BOLD);
+   p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(11));p.setTypeface(Prefs.typeface(MainActivity.this,true));
    for(int i=0;i<keys.length;i++){float x=x0+i*(kw+gap);
     p.setColor(i==4?col[5]:0x33FFFFFF);
     cv.drawRoundRect(new RectF(x,y0,x+kw,y0+kh),dp(8),dp(8),p);
@@ -309,6 +318,37 @@ public class MainActivity extends Activity{
    cv.drawRoundRect(new RectF(.5f,.5f,w-.5f,h-.5f),r,r,p);p.setStyle(Paint.Style.FILL);
   }
  }
+ // Animated spacebar-preset preview pill: cycles frames at the
+ // preset interval, stops when detached or animation is off.
+ class SpacePresetView extends View{
+  int[] col;int preset;boolean selected;long t0=System.currentTimeMillis();
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  SpacePresetView(int[] c,int preset,boolean selected){
+   super(MainActivity.this);col=c;this.preset=preset;this.selected=selected;}
+  protected void onAttachedToWindow(){super.onAttachedToWindow();
+   if(Prefs.b(MainActivity.this,"patch_space_anim",true))
+    postInvalidateDelayed(AppearanceTools.spacePresetIntervalMs(preset));}
+  protected void onDraw(Canvas cv){
+   int w=getWidth(),h=getHeight();if(w==0||h==0)return;
+   boolean animated=Prefs.b(MainActivity.this,"patch_space_anim",true);
+   String frame=AppearanceTools.spacePresetFrame(preset,
+    animated?System.currentTimeMillis()-t0:0,animated);
+   RectF r=new RectF(dp(2),dp(2),w-dp(2),h-dp(2));
+   p.setStyle(Paint.Style.FILL);p.setColor(col[1]);
+   cv.drawRoundRect(r,dp(16),dp(16),p);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(selected?2:1));
+   p.setColor(selected?col[5]:0x33FFFFFF);
+   cv.drawRoundRect(r,dp(16),dp(16),p);p.setStyle(Paint.Style.FILL);
+   p.setColor(col[3]);p.setTextAlign(Paint.Align.CENTER);
+   p.setTextSize(dp(AppearanceTools.spacePresetAscii(preset)?12:13));
+   p.setTypeface(AppearanceTools.spacePresetAscii(preset)
+    ?Typeface.MONOSPACE:Prefs.typeface(MainActivity.this,false));
+   Paint.FontMetrics fm=p.getFontMetrics();
+   cv.drawText(frame,w/2f,h/2f-(fm.ascent+fm.descent)/2,p);
+   if(animated&&isShown())
+    postInvalidateDelayed(AppearanceTools.spacePresetIntervalMs(preset));
+  }
+ }
  View banner(int[] col){
   FrameLayout f=new FrameLayout(this);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(198));f.setLayoutParams(lp);
@@ -317,11 +357,11 @@ public class MainActivity extends Activity{
   tx.setPadding(dp(22),dp(20),dp(110),dp(18));
   FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,-1);tp.gravity=Gravity.BOTTOM|Gravity.LEFT;
   tx.setLayoutParams(tp);
-  TextView eye=text("SLEEKBOARD  •  PHANTOM VIOLET",10,alpha(col[5],255),true);eye.setLetterSpacing(.18f);tx.addView(eye);
+  TextView eye=text("SLEEKBOARD  •  SLEEK",10,alpha(col[5],255),true);eye.setLetterSpacing(.18f);tx.addView(eye);
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.17.2 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.18.4 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -338,16 +378,16 @@ public class MainActivity extends Activity{
   String[][] items=itemList.toArray(new String[0][]);
   for(String[] it:items){
    boolean sel=it[0].equals(tab);
-   Button b=new Button(this);b.setText(it[1]);b.setAllCaps(false);b.setTextSize(13);b.setTypeface(sel?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-   b.setTextColor(sel?onAccent(col[5]):col[4]);
-   b.setBackground(sel?fill(col[5],17):fill(0x00000000,17));
-   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(46),1);b.setLayoutParams(bp);
+   Button b=new Button(this);b.setText(it[1]);b.setAllCaps(false);b.setTextSize(13);b.setTypeface(Prefs.typeface(this,sel));
+   b.setTextColor(sel?0xFFFFFFFF:col[4]);
+   b.setBackground(sel?gradient(17):fill(0x00000000,17));
+   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(48),1);b.setLayoutParams(bp);
    final String tt=it[0];b.setOnClickListener(v->{tab=tt;build();});bar.addView(b);
   }
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.17.2  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.18.4  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -368,14 +408,14 @@ public class MainActivity extends Activity{
   root.addView(c);
  }
  Button primary(String s,int[] col,View.OnClickListener l){
-  Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Typeface.DEFAULT_BOLD);
-  b.setTextColor(onAccent(col[5]));b.setBackground(fill(col[5],18));
+  Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTypeface(Prefs.typeface(this,true));
+  b.setTextColor(0xFFFFFFFF);b.setBackground(gradient(18));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(54));lp.topMargin=dp(10);b.setLayoutParams(lp);
   b.setOnClickListener(l);return b;
  }
  View rowButton(String icon,String title,String sub,int[] col,View.OnClickListener l){
   LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);
-  r.setPadding(dp(16),dp(13),dp(14),dp(13));r.setBackground(glass(col[1],0x22FFFFFF,20));
+  r.setPadding(dp(16),dp(14),dp(14),dp(14));r.setBackground(glass(col[1],0x22FFFFFF,24));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);r.setLayoutParams(lp);
   TextView ic=text(icon,16,col[5],true);ic.setGravity(Gravity.CENTER);
   ic.setBackground(fill(alpha(col[5],36),14));
@@ -389,10 +429,10 @@ public class MainActivity extends Activity{
  }
  Button chip(String s,boolean sel,int[] col,View.OnClickListener l){
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(12);
-  b.setTypeface(sel?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+  b.setTypeface(Prefs.typeface(this,sel));
   b.setTextColor(sel?onAccent(col[5]):col[3]);
   b.setBackground(sel?fill(col[5],16):glass(col[1],0x22FFFFFF,16));
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(38));lp.rightMargin=dp(8);b.setLayoutParams(lp);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.rightMargin=dp(8);b.setLayoutParams(lp);
   b.setOnClickListener(l);return b;
  }
  View chipScroll(List<String> cats,String current,int[] col,java.util.function.Consumer<String> pick){
@@ -442,11 +482,11 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.17.2",col));nc.addView(h2("audit fixes: blocked fixes + labels",col));
-  nc.addView(body("\u2022 settings is correlating tabs now: typing, layout, look, toolbar & hub, clipboard, emoji & voice, privacy, more. one section open at a time, search hits every tab, no endless scroll.\n\u2022 new wired options: suggestion pill count, click volume, border width, uppercase labels, spacebar width, emoji size, blocked-fixes manager. sliders show min/max/default with reset, pink tip, live preview keeps up.\n\u2022 root and dev tabs start hidden now. turn them on in settings > more if you want them. spacebar and prediction fixes from v0.16.1 are untouched.",col));
+  nc.addView(eyebrow("new in v0.18.4",col));nc.addView(h2("corrections that actually correct",col));
+  nc.addView(body("\u2022 autocorrect perfection: dictionary grew from ~1.1k to 3.7k+ words (install, update, settings, version, prediction\u2026), first-letter-aware ranking, confidence by ranked score \u2014 instal, versoin, setings, corect, predction, helo, mony all fix on space now. names typed mid-sentence are checked before correcting, never mangled.\n\u2022 snappier by default: press animation 220\u2192146ms, hold delay 380\u2192300ms, faster rollover/search. your explicit settings are kept.\n\u2022 15 animated spacebar presets (bear, cat, fox ears, bad apple, moon phases, equalizer\u2026) in settings > theme > spacebar.\n\u2022 remember emails: frequent addresses suggested in the top bar, tap to insert. manage in prediction & dictionary. never learned from password/email-login fields.\n\u2022 settings reorganized gboard-style: languages, preferences, theme, typing, glide, voice, clipboard, emoji, advanced. search still finds everything.\n\u2022 sleek figma tokens: true black, violet glass, pink\u2192violet gradient. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
-  sectionHead("test box","try it right now","teh + space  •  ur + space  •  12+3  •  ;date + space",col);
+  sectionHead("test box","try it right now","instal + space  •  versoin + space  •  ur + space  •  12+3  •  ;date + space",col);
   LinearLayout pc=card(col);pc.addView(previewKeyboard(col));root.addView(pc);
   EditText test=new EditText(this);test.setHint("type here… teh, ur, 12+3, ;date");
   test.setHintTextColor(col[4]);test.setTextColor(col[3]);test.setTextSize(16);
@@ -457,7 +497,7 @@ public class MainActivity extends Activity{
   root.addView(rowButton("⚙","settings","every toggle in sections, options open just that thing",col,v->{tab="Settings";build();}));
   root.addView(rowButton("◐","themes","tap one, it just loads",col,v->{tab="Themes";build();}));
   if(Prefs.b(this,"showRootTab",false))root.addView(rowButton("♛","root","optional, off by default, no su until you tap something",col,v->{tab="Root";build();}));
-  root.addView(rowButton("✨","key press animations","19 presets, color modes, palettes, live demo",col,v->openSetting("Look & animation","patch_key_anim")));
+  root.addView(rowButton("✨","key press animations","19 presets, color modes, palettes, live demo",col,v->openSetting("Theme","patch_key_anim")));
   // gestures card
   LinearLayout gc=card(col);gc.addView(eyebrow("tricks",col));gc.addView(h2("the good stuff",col));
   gc.addView(body("• shift = capital, double tap = CAPS. shift+⌫ eats forward.\n• hold letters for numbers. hold a/c/x/v/z for edit stuff.\n• swipe space = cursor. swipe down = hide.\n• glide through letters. 📋 clips, ★ pin them. 😀 emoji, ★ favorites.\n• ;date ;time ;sig ;clip + space. 12+3, tap the answer.",col));
@@ -700,31 +740,51 @@ public class MainActivity extends Activity{
  // pinned at the top of the page. Ideas inspired by public Gboard /
  // SwiftKey / Samsung Keys Cafe / HeliBoard / FlorisBoard / FUTO
  // settings docs, original Sleek code.
- static final String[] SECTIONS={"Typing","Prediction & dictionary","Editing & gestures","Layout & size","Look & animation","Toolbar & hub","Clipboard","Emoji & voice","Privacy & system","Root & dev"};
+ static final String[] SECTIONS={"Languages & layout","Preferences","Theme","Autocorrect","Typing aids","Glide typing","Prediction & dictionary","Voice typing","Clipboard","Emoji","Toolbar & hub","Editing & gestures","Advanced"};
  static final String[] SECTION_SUB={
-  "autocorrect, glide, caps, snippets, buzz and sound",
-  "next-word guesses, your dictionary, per-app off switch",
-  "cursor moves, swipe tricks, backspace speed, undo",
-  "height, width, layouts, one hand, floating",
-  "themes link, frosted, borders, key press animations and colors",
-  "hub button, toolbar buttons, quick actions",
+  "layouts, globe key, numeric keypad, full row",
+  "size, one hand, floating, vibration, sound, popup",
+  "themes, spacebar presets, frosted, borders, animations",
+  "autocorrect, shorthand, caps, punctuation, grammar",
+  "calculator, snippets, symbols, hold numbers, flicks",
+  "swipe through the letters, trail",
+  "suggestions, next word, your words + saved emails",
+  "mic, voice punctuation, compact toolbar",
   "clip history, pins, retention, quick paste",
-  "emoji panel, favorites, kaomoji, voice typing",
-  "password manager chips, incognito, backup, bug report, reset",
-  "show or hide the root and dev tabs, both off by default"};
- int settingsTab(){return SettingsCatalog.clampTab(Prefs.i(this,"settingsTab",0));}
+  "emoji panel, favorites, categories, kaomoji",
+  "hub button, toolbar buttons, quick actions",
+  "cursor, swipe tricks, backspace speed, undo",
+  "autofill, incognito, backup, root + dev tabs"};
+ boolean settingsCategoryOpen=false;
+ int settingsTab(){return SettingsCatalog.clampTab(Prefs.i(this,"settingsTab",3));}
  void openSetting(String section,String key){
-  tab="Settings";
+  tab="Settings";settingsCategoryOpen=true;
   Prefs.sp(this).edit().putInt("settingsTab",SettingsCatalog.tabForSection(section)).apply();
   openSections.clear();openSections.add(section);expandedPatch=key;build();}
+ int categoryOn(int cat){int n=0;for(String[] p:SETTINGS)
+  if(SettingsCatalog.tabForSection(p[0])==cat&&Prefs.b(this,p[2],p[3].equals("1")))n++;return n;}
+ int categoryTotal(int cat){int n=0;for(String[] p:SETTINGS)
+  if(SettingsCatalog.tabForSection(p[0])==cat)n++;return n;}
+ // Clean categorized settings, Gboard-style structure adapted to
+ // Sleek: category list -> category page -> sections. Search spans
+ // every category. Every setting lives in exactly one category.
  void settings(int[] col){
-  sectionHead("settings","everything in its tab","pick a tab, tap a section to open it, tap options on anything for just that thing's controls. saves as you go.",col);
+  String q=patchQuery.trim().toLowerCase();
+  int curTab=settingsTab();
+  if(q.isEmpty()&&!settingsCategoryOpen){
+   sectionHead("settings","pick a category","every customization in its category, nothing duplicated. search finds anything. saves as you go.",col);
+  }else if(q.isEmpty()){
+   root.addView(rowButton("‹","all categories",SettingsCatalog.TABS[curTab]+"  •  "+SettingsCatalog.TAB_SUB[curTab],col,
+    v->{settingsCategoryOpen=false;expandedPatch="";build();}));
+   sectionHead(SettingsCatalog.TABS[curTab],SettingsCatalog.TAB_SUB[curTab],null,col);
+  }else{
+   sectionHead("settings","searching every category","matches from all "+SettingsCatalog.TABS.length+" categories, grouped by section. clear the search to browse categories.",col);
+  }
   LinearLayout pv=card(col);pv.setBackground(glass(col[2],alpha(col[5],90),24));
   pv.addView(eyebrow("live preview",col));
   previewHolder=new LinearLayout(this);previewHolder.setOrientation(LinearLayout.VERTICAL);
   previewHolder.addView(previewKeyboard(col));pv.addView(previewHolder);root.addView(pv);
-  // search across every tab
-  EditText search=new EditText(this);search.setHint("🔍  search every tab…");
+  EditText search=new EditText(this);search.setHint("🔍  search settings…");
   search.setHintTextColor(col[4]);search.setTextColor(col[3]);search.setTextSize(15);search.setSingleLine(true);
   search.setBackground(glass(col[1],alpha(col[5],80),18));search.setPadding(dp(16),dp(13),dp(16),dp(13));
   LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(14);search.setLayoutParams(sp);
@@ -735,31 +795,34 @@ public class MainActivity extends Activity{
    public void afterTextChanged(Editable s){
     if(building)return;patchQuery=s.toString();wantSearchFocus=true;
     if(searchRun!=null)handler.removeCallbacks(searchRun);
-    searchRun=()->build();handler.postDelayed(searchRun,350);
+    searchRun=()->build();handler.postDelayed(searchRun,180);
    }});
   root.addView(search);
   if(wantSearchFocus){wantSearchFocus=false;search.post(()->{search.requestFocus();search.setSelection(search.getText().length());});}
-  String q=patchQuery.trim().toLowerCase();
-  int curTab=settingsTab();
-  if(q.isEmpty()){
-   // correlating tab bar, horizontally scrollable, selected centered
-   java.util.List<String> tabNames=new ArrayList<>(Arrays.asList(SettingsCatalog.TABS));
-   root.addView(chipScroll(tabNames,SettingsCatalog.TABS[curTab],col,pick->{
-    int idx=tabNames.indexOf(pick);
-    Prefs.sp(this).edit().putInt("settingsTab",idx).apply();
-    // open the first section of the new tab so it never looks empty
-    openSections.clear();
-    for(String sec:SECTIONS)if(SettingsCatalog.sectionInTab(sec,idx)){openSections.add(sec);break;}
-    expandedPatch="";build();}));
-   LinearLayout tc=card(col);tc.setBackground(glass(col[2],alpha(col[5],70),20));
-   tc.addView(eyebrow(SettingsCatalog.TABS[curTab],col));
-   tc.addView(body(SettingsCatalog.TAB_SUB[curTab]+". one section open at a time, no endless scroll.",col));
-   root.addView(tc);
-  }else{
-   LinearLayout tc=card(col);tc.setBackground(glass(col[2],alpha(col[5],70),20));
-   tc.addView(eyebrow("searching every tab",col));
-   tc.addView(body("matches from all "+SettingsCatalog.TABS.length+" tabs, grouped by section. clear the search to go back to tabs.",col));
-   root.addView(tc);
+  if(!q.isEmpty()){
+   LinearLayout clearRow=new LinearLayout(this);clearRow.setOrientation(LinearLayout.HORIZONTAL);
+   clearRow.addView(chip("✕ clear search",false,col,v->{patchQuery="";build();}));
+   root.addView(clearRow);
+  }
+  if(q.isEmpty()&&!settingsCategoryOpen){
+   for(int cat=0;cat<SettingsCatalog.TABS.length;cat++){
+    final int cc=cat;
+    root.addView(rowButton(SettingsCatalog.TAB_ICONS[cat],
+     SettingsCatalog.TABS[cat],
+     SettingsCatalog.TAB_SUB[cat]+"  •  "+categoryOn(cat)+"/"+categoryTotal(cat)+" on",
+     col,v->{
+      Prefs.sp(this).edit().putInt("settingsTab",cc).apply();
+      settingsCategoryOpen=true;expandedPatch="";
+      openSections.clear();
+      for(String sec:SECTIONS)if(SettingsCatalog.sectionInTab(sec,cc))openSections.add(sec);
+      build();}));
+   }
+   LinearLayout fc=card(col);
+   fc.addView(body(countOn()+" of "+SETTINGS.length+" settings on. no internet, no tracking, no promo junk — that part is not a toggle, it is just how sleekboard is built. google server stuff (ai writing, ocr, gif search) is not faked. category structure inspired by public gboard settings docs — original sleek code, nothing copied.",col));
+   fc.addView(primary("turn everything on",col,v->{
+    SharedPreferences.Editor e=Prefs.sp(this).edit();for(String[] p:SETTINGS)e.putBoolean(p[2],true);e.apply();toast("all on, go crazy");build();}));
+   root.addView(fc);
+   return;
   }
   int totalShown=0;
   for(int si=0;si<SECTIONS.length;si++){
@@ -774,6 +837,7 @@ public class MainActivity extends Activity{
    boolean open=!q.isEmpty()||openSections.contains(sec);
    root.addView(sectionHeader(sec,SECTION_SUB[si],items,col,open));
    if(!open)continue;
+   if(sec.equals("Clipboard"))root.addView(clipboardSharedCard(col));
    for(String[] p:items){
     root.addView(toggleCard(p[1],p[4],p[2],p[3].equals("1"),col));
     if(p[2].equals(expandedPatch))root.addView(settingDetail(p,col));
@@ -782,30 +846,29 @@ public class MainActivity extends Activity{
   }
   if(totalShown==0&&!q.isEmpty()){
    LinearLayout ec=card(col);ec.addView(h2("nothing matches",col));
-   ec.addView(body("shorter search, or clear it and browse the tabs.",col));
+   ec.addView(body("shorter search, or clear it and browse the categories.",col));
    ec.addView(primary("clear it",col,v->{patchQuery="";build();}));root.addView(ec);}
-  LinearLayout fc=card(col);
-  fc.addView(body(countOn()+" of "+SETTINGS.length+" settings on. no internet, no tracking, no promo junk — that part is not a toggle, it is just how sleekboard is built. google server stuff (ai writing, ocr, gif search) is not faked. settings ideas inspired by public gboard, swiftkey, samsung keys cafe, heliboard, florisboard and futo docs — original sleek code, nothing copied.",col));
-  fc.addView(primary("turn everything on",col,v->{
-   SharedPreferences.Editor e=Prefs.sp(this).edit();for(String[] p:SETTINGS)e.putBoolean(p[2],true);e.apply();toast("all on, go crazy");build();}));
-  root.addView(fc);
  }
  String sectionExtraText(String sec){
-  if(sec.equals("Layout & size"))return "size presets compact normal large one hand sliders height text gap bottom corners hold delay landscape width navigation gesture buttons bottom edge flush nav spacebar width";
-  if(sec.equals("Look & animation"))return "animation preset dropdown color palette rainbow gradient sparkle glow speed intensity demo themes border width uppercase labels";
-  if(sec.equals("Prediction & dictionary"))return "dictionary your words export import forget blocked words";
-  if(sec.equals("Typing"))return "snippets shortcuts sound volume";
+  if(sec.equals("Preferences"))return "size presets compact normal large one hand sliders height text gap bottom corners hold delay landscape width navigation gesture buttons bottom edge flush nav spacebar width sound volume vibration popup";
+  if(sec.equals("Theme"))return "animation preset dropdown color palette rainbow gradient sparkle glow speed intensity demo themes border width uppercase labels spacebar presets animated bear cat fox moon heartbeat equalizer";
+  if(sec.equals("Prediction & dictionary"))return "dictionary your words emails saved emails export import forget blocked words";
+  if(sec.equals("Typing aids"))return "snippets shortcuts calculator symbols";
+  if(sec.equals("Autocorrect"))return "autocorrect strength correction shorthand punctuation";
   if(sec.equals("Clipboard"))return "clips history pins retention quick paste clear";
   if(sec.equals("Toolbar & hub"))return "hub toolbar icons order menu actions";
-  if(sec.equals("Emoji & voice"))return "emoji size kaomoji voice mic";
-  if(sec.equals("Privacy & system"))return "backup export import bug report debug reset forget";
-  if(sec.equals("Root & dev"))return "root tab dev tab show hide su diagnostics";
+  if(sec.equals("Emoji"))return "emoji size kaomoji favorites";
+  if(sec.equals("Voice typing"))return "voice mic dictation";
+  if(sec.equals("Advanced"))return "backup export import bug report debug reset forget root tab dev tab show hide su diagnostics incognito autofill";
+  if(sec.equals("Languages & layout"))return "layout qwertz azerty dvorak colemak globe language";
+  if(sec.equals("Glide typing"))return "glide swipe trail";
+  if(sec.equals("Editing & gestures"))return "cursor swipe backspace undo redo trackpad";
   return "";
  }
  View sectionHeader(String sec,String sub,java.util.List<String[]> items,int[] col,boolean open){
   LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);
   r.setPadding(dp(16),dp(14),dp(14),dp(14));
-  r.setBackground(glass(open?col[2]:col[1],open?alpha(col[5],110):0x22FFFFFF,20));
+  r.setBackground(glass(open?col[2]:col[1],open?alpha(col[5],110):0x22FFFFFF,24));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(14);r.setLayoutParams(lp);
   LinearLayout tx=new LinearLayout(this);tx.setOrientation(LinearLayout.VERTICAL);
   tx.addView(text(sec,16,col[3],true));tx.addView(text(sub,11,col[4],false));
@@ -852,16 +915,50 @@ public class MainActivity extends Activity{
   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(6);row.setLayoutParams(rp);
   for(int i=0;i<options.length;i++){final int ii=i;
    Button b=new Button(this);b.setText(options[i]);b.setAllCaps(false);b.setTextSize(12);
-   b.setTypeface(ii==current?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+   b.setTypeface(Prefs.typeface(this,ii==current));
    b.setTextColor(ii==current?onAccent(col[5]):col[3]);
    b.setBackground(ii==current?fill(col[5],14):glass(col[1],0x22FFFFFF,14));
-   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(44),1);bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(48),1);bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
    b.setOnClickListener(v->pick.accept(ii));row.addView(b);}
   wrap.addView(row);return wrap;
  }
+ // the ONE place shared clipboard settings are set. every clipboard
+ // feature (history, pins, quick paste, plain paste, toolbar, labels,
+ // retention) reads these same prefs, so the controls are not repeated
+ // inside each feature's options.
+ View clipboardSharedCard(int[] col){
+  LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],80),20));
+  c.addView(eyebrow("shared clipboard settings",col));
+  c.addView(h2("history, pins & retention",col));
+  c.addView(body("set once here — every clipboard feature below uses these same values.",col));
+  c.addView(miniSlider("history clips to keep","clipLimit",5,100,"",20,col));
+  c.addView(miniSlider("pinned clips max","clipPinnedLimit",0,50,"",20,col));
+  int ri=HubTools.retentionIndex(Prefs.i(this,"clipRetentionH",24));
+  c.addView(dropdown("clipRetentionH","keep clips for",HubTools.RETENTION_NAMES,ri,col,
+   ii->{Prefs.sp(this).edit().putInt("clipRetentionH",HubTools.RETENTION_HOURS[ii]).apply();
+    toast("clips kept for "+HubTools.RETENTION_NAMES[ii]);build();}));
+  c.addView(miniToggle("auto-delete expired clips","patch_clip_retention",true,col));
+  c.addView(body("pins never expire and do not eat the history limit. clips a password manager marks sensitive are never stored or previewed, no toggle for that one. history never leaves your phone. full history, search, pin and delete live in the \u2726 hub > clips.",col));
+  c.addView(primary("clear clipboard history (pins stay)",col,v->{
+   java.util.Set<String> pins=new java.util.HashSet<>();
+   String pr=Prefs.sp(this).getString("clipPinned","");
+   if(pr!=null&&!pr.isEmpty())for(String x:pr.split("\u0001"))if(!x.isEmpty())pins.add(x);
+   StringBuilder sb=new StringBuilder(),tb=new StringBuilder();
+   String raw=Prefs.sp(this).getString("clipHistory","");
+   String tr=Prefs.sp(this).getString("clipTimes","");
+   String[] parts=(raw==null||raw.isEmpty())?new String[0]:raw.split("\u0001");
+   String[] times=(tr==null||tr.isEmpty())?new String[0]:tr.split(",");
+   for(int i=0;i<parts.length;i++)if(pins.contains(parts[i])){
+    if(sb.length()>0){sb.append('\u0001');tb.append(',');}
+    sb.append(parts[i]);tb.append(i<times.length?times[i]:"0");}
+   Prefs.sp(this).edit().putString("clipHistory",sb.toString())
+    .putString("clipTimes",tb.toString()).apply();
+   toast("history cleared, pins stay");}));
+  return c;
+ }
  // extras that belong to a section but are not on/off settings
  void sectionExtras(String sec,int[] col){
-  if(sec.equals("Layout & size")){
+  if(sec.equals("Preferences")){
    LinearLayout pc=card(col);pc.addView(eyebrow("size presets",col));
    LinearLayout prow=new LinearLayout(this);prow.setOrientation(LinearLayout.HORIZONTAL);
    LinearLayout.LayoutParams prp=new LinearLayout.LayoutParams(-1,-2);prp.topMargin=dp(10);prow.setLayoutParams(prp);
@@ -885,26 +982,29 @@ public class MainActivity extends Activity{
    sliderInto("gap between keys","gap",0,12," dp",3,col);
    sliderInto("bottom offset","bottom",0,48," dp",4,col);
    sliderInto("corners / key shape","corner",0,24," dp",10,col);
-   sliderInto("hold delay","longDelay",200,700," ms",380,col);
+   sliderInto("hold delay","longDelay",200,700," ms",300,col);
    sliderInto("landscape width","landWidth",60,100,"%",100,col);
    sliderInto("spacebar width","spaceWidth",70,140,"%",100,col);
-  }else if(sec.equals("Look & animation")){
+   sliderInto("keyboard width","kbWidthPct",55,100,"%",100,col);
+   LinearLayout rc2=card(col);rc2.addView(eyebrow("freeform drag resize",col));
+   rc2.addView(body("in the keyboard: hub ✦ > tools > ↕ resize, then drag the top edge for height, side edges for width, or the corner handle to scale everything together like a widget. tap ✓ when it fits.",col));
+   root.addView(rc2);
+  }else if(sec.equals("Theme")){
    root.addView(rowButton("◐","themes","right now wearing "+Prefs.themeName(this)+" — tap to change",col,v->{tab="Themes";build();}));
    sliderInto("glow","glow",0,100,"%",30,col);
    sliderInto("key border width","borderWidth",0,4," dp",1,col);
    animationStudio(col);
   }else if(sec.equals("Prediction & dictionary")){
    dictionaryCard(col);
-  }else if(sec.equals("Typing")){
+  }else if(sec.equals("Typing aids")){
    snippetsCard(col);
   }else if(sec.equals("Clipboard")){
-   sliderInto("history clips to keep","clipLimit",5,100,"",20,col);
-   sliderInto("pinned clips max","clipPinnedLimit",0,50,"",20,col);
-  }else if(sec.equals("Emoji & voice")){
+   // nothing here: clipboardSharedCard() at the top of the section
+   // is the one place history/pins/retention are set
+  }else if(sec.equals("Emoji")){
    sliderInto("emoji size","emojiSize",70,160,"%",100,col);
-  }else if(sec.equals("Privacy & system")){
+  }else if(sec.equals("Advanced")){
    backupCard(col);
-  }else if(sec.equals("Root & dev")){
    LinearLayout rc=card(col);rc.addView(eyebrow("root + dev tabs",col));
    rc.addView(body("both tabs start hidden. showing a tab does not ask for su and does not turn anything on — root extras still start off inside the root tab, dev diagnostics still start off inside the dev tab.",col));
    rc.addView(rootToggle("show root tab","home / settings / themes / root navigation","showRootTab",false,col,on->{
@@ -946,7 +1046,7 @@ public class MainActivity extends Activity{
   }else if(cm==2){
    dc.addView(body("hue rolls by time and where the key sits, so the color is never the same twice.",col));
   }
-  dc.addView(miniSlider("animation speed","animSpeed",25,300,"%",100,col));
+  dc.addView(miniSlider("animation speed","animSpeed",25,300,"%",150,col));
   dc.addView(miniSlider("animation intensity","animIntensity",0,200,"%",100,col));
   dc.addView(miniSlider("animation glow","animGlow",0,200,"%",100,col));
   dc.addView(miniToggle("animate toolbar and prediction pills too","patch_anim_toolbar",true,col));
@@ -973,7 +1073,7 @@ public class MainActivity extends Activity{
    LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(0,-1,1);vp.leftMargin=dp(2);vp.rightMargin=dp(2);v.setLayoutParams(vp);row.addView(v);}
   return row;
  }
- static final String[] ANIM_NAMES={"Phantom Pop","Ripple","Glow Bloom","Squish","Lift","Bounce","Slide","Fade","Grow","Rainbow Wave","Neon Pulse","Minimal","Off","Color Splash","Gradient Wash","Per-Key Hue","Palette Cycle","Underglow Bloom","Sparkle Burst"};
+ static final String[] ANIM_NAMES={"Phantom Pop","Ripple","Glow Bloom","Squish","Lift","Bounce","Slide","Fade","Grow","Rainbow Wave","Neon Pulse","Minimal","Off","Color Splash","Gradient Wash","Per-Key Hue","Palette Cycle","Underglow Bloom","Sparkle Burst","3D Press","3D Neon Depth","3D Jelly","3D Prism"};
  static final String[] ANIM_DESC={
   "scale up with a violet glow ring","ring spreads out from the middle","halo blooms around the key",
   "presses down flat, wider and shorter","key rises up","springy overshoot scale","slides up",
@@ -981,7 +1081,11 @@ public class MainActivity extends Activity{
   "no animation at all","whole key floods with your animation color, letter stays crisp",
   "two palette colors wash across the key as a gradient","every key gets its own hue from where it sits",
   "each press steps to the next palette color","color blooms under the key and tints the keycap, two layers",
-  "little sparkles burst off the key, colorized"};
+  "little sparkles burst off the key, colorized",
+  "colored 3d keycap sinks into its base, side walls and shadow",
+  "3d depth with a neon edge light under the cap",
+  "3d jelly squash and wobble, colored sides",
+  "cap lifts off a colored prism base"};
  // ---------- one setting's own options ----------
  // only controls for that exact setting live here. no siblings, no
  // whatever happened to be under it in the list.
@@ -1004,6 +1108,10 @@ public class MainActivity extends Activity{
     c.addView(segmented("how hard it fixes",new String[]{"gentle","normal","aggressive"},st,col,
      ii->{Prefs.sp(this).edit().putInt("autocorrectStrength",ii).apply();build();}));
     c.addView(body("gentle only fixes when it is sure. aggressive fixes more, and guesses wrong more. two close guesses always go in the top bar instead of picking for you.",col));
+    c.addView(miniToggle("correct words when i press space","patch_correct_on_space",true,col));
+    c.addView(body("off = pressing space never replaces the word you typed (shorthand too). period, comma and friends still fix, and the top bar still offers the fix to tap.",col));
+    c.addView(miniToggle("auto-protect words i spell out","patch_auto_protect",true,col));
+    c.addView(body("backspace and retype letters inside a word, undo a fix and space it again, or type a name with a capital mid-sentence: that word is kept exactly as typed and added to your dictionary, like gboard learning it. hold any top-bar word to remove it again.",col));
     c.addView(miniToggle("backspace right after a fix undoes it","patch_autocorrect_undo",true,col));
     c.addView(miniToggle("learn my words (type it twice, it sticks)","patch_learn_words",true,col));
     c.addView(body("never runs in passwords, emails, urls or number fields. your dictionary words are never corrected.",col));
@@ -1026,6 +1134,10 @@ public class MainActivity extends Activity{
    case "patch_typed_word":
     c.addView(body("tap ＋word in the top bar to add it to your dictionary and keep it exactly as typed. hold any top-bar word to add or remove it.",col));
     c.addView(primary("manage your words",col,v->openSetting("Prediction & dictionary","")));break;
+   case "patch_correct_on_space":
+    c.addView(body("on: space applies the fix (teh + space = the). off: space only spaces, your word stays yours. punctuation still corrects either way, and fixes still show in the top bar to tap.",col));break;
+   case "patch_auto_protect":
+    c.addView(body("words you spell out on purpose get protected automatically: edit letters inside the word, undo a correction and re-space it, or capitalize a name mid-sentence. protected words land in your dictionary with a star, never corrected or expanded. hold a top-bar word or tap it in your dictionary to un-protect it.",col));break;
    case "patch_learn_words":
     c.addView(body("learned words get suggested first and are never autocorrected. all of it stays on your phone.",col));
     c.addView(primary("see or forget your words",col,v->openSetting("Prediction & dictionary","")));break;
@@ -1034,31 +1146,19 @@ public class MainActivity extends Activity{
    case "patch_clip_toolbar": case "patch_clip_enhance": case "patch_clip_long":
    case "patch_clip_pin": case "patch_clip_labels": case "patch_clip_retention":
    case "patch_quick_paste": case "patch_paste_plain": {
-    if(k.equals("patch_quick_paste"))c.addView(body("copy something and a paste chip pops up in the top bar for 10 minutes. tap pastes, hold dismisses. clips a password manager marks sensitive are never shown or stored.",col));
-    if(k.equals("patch_paste_plain"))c.addView(body("the paste button drops plain text only, no rich formatting riding along.",col));
-    c.addView(miniSlider("history clips to keep","clipLimit",5,100,"",20,col));
-    c.addView(miniSlider("pinned clips max","clipPinnedLimit",0,50,"",20,col));
-    int ri=HubTools.retentionIndex(Prefs.i(this,"clipRetentionH",24));
-    c.addView(dropdown("clipRetentionH","keep clips for",HubTools.RETENTION_NAMES,ri,col,
-     ii->{Prefs.sp(this).edit().putInt("clipRetentionH",HubTools.RETENTION_HOURS[ii]).apply();
-      toast("clips kept for "+HubTools.RETENTION_NAMES[ii]);build();}));
-    c.addView(miniToggle("auto-delete expired clips","patch_clip_retention",true,col));
-    c.addView(body("pins never expire and do not eat the history limit. clips a password manager marks sensitive are never stored or previewed, no toggle for that one. history never leaves your phone. full history, search, pin and delete live in the ✦ hub > clips.",col));
-    c.addView(primary("clear clipboard history (pins stay)",col,v->{
-     java.util.Set<String> pins=new java.util.HashSet<>();
-     String pr=Prefs.sp(this).getString("clipPinned","");
-     if(pr!=null&&!pr.isEmpty())for(String x:pr.split("\u0001"))if(!x.isEmpty())pins.add(x);
-     StringBuilder sb=new StringBuilder(),tb=new StringBuilder();
-     String raw=Prefs.sp(this).getString("clipHistory","");
-     String tr=Prefs.sp(this).getString("clipTimes","");
-     String[] parts=(raw==null||raw.isEmpty())?new String[0]:raw.split("\u0001");
-     String[] times=(tr==null||tr.isEmpty())?new String[0]:tr.split(",");
-     for(int i=0;i<parts.length;i++)if(pins.contains(parts[i])){
-      if(sb.length()>0){sb.append('\u0001');tb.append(',');}
-      sb.append(parts[i]);tb.append(i<times.length?times[i]:"0");}
-     Prefs.sp(this).edit().putString("clipHistory",sb.toString())
-      .putString("clipTimes",tb.toString()).apply();
-     toast("history cleared, pins stay");}));
+    // only this feature's own explanation here. the shared controls
+    // (history limit, pinned max, retention, clear) live once in
+    // clipboardSharedCard() at the top of the Clipboard section --
+    // they used to be repeated verbatim in every one of these.
+    if(k.equals("patch_clip_enhance"))c.addView(body("clip history lives on your phone only. full history, search, pin and delete are in the \u2726 hub > clips.",col));
+    else if(k.equals("patch_clip_long"))c.addView(body("lets history hold more clips before the oldest ones fall off.",col));
+    else if(k.equals("patch_clip_pin"))c.addView(body("pinned clips stay at the top of hub > clips and never expire.",col));
+    else if(k.equals("patch_clip_labels"))c.addView(body("clips in hub > clips get numbers and preview labels, easier to eyeball.",col));
+    else if(k.equals("patch_clip_retention"))c.addView(body("expired clips get pruned automatically. pins never expire.",col));
+    else if(k.equals("patch_clip_toolbar"))c.addView(body("keeps a clipboard button on the pinned toolbar for history and pins. in one-button hub mode, clips live in the \u2726 hub instead.",col));
+    else if(k.equals("patch_quick_paste"))c.addView(body("the chip stays in the top bar for 10 minutes. tap pastes, hold dismisses. clips a password manager marks sensitive are never shown or stored.",col));
+    else if(k.equals("patch_paste_plain"))c.addView(body("only the plain text gets pasted \u2014 fonts, colors and other formatting stay behind.",col));
+    c.addView(body("history, pins and retention are shared settings, set once in the card at the top of this section.",col));
     break; }
    case "patch_hub_toolbar": {
     String[] styles={"one hub button","pinned toolbar buttons","gboard strip"};
@@ -1097,8 +1197,8 @@ public class MainActivity extends Activity{
     if(k.equals("patch_key_shape"))c.addView(body("off means nearly square keys, whatever the slider says.",col));
     break;
    case "patch_space_logo": {
-    String[] modes={"sleekboard text + pink dot","icon only","icon + sleekboard text","my custom text","blank, no text at all"};
-    int sm=Math.max(0,Math.min(4,Prefs.i(this,"spaceMode",0)));
+    String[] modes={"sleekboard text + pink dot","icon only","icon + sleekboard text","my custom text","blank, no text at all","animated preset (15 to pick)"};
+    int sm=Math.max(0,Math.min(5,Prefs.i(this,"spaceMode",0)));
     c.addView(dropdown("spaceMode","what the spacebar shows",modes,sm,col,
      ii->{Prefs.sp(this).edit().putInt("spaceMode",ii).putBoolean("patch_space_logo",true).apply();build();}));
     if(sm==1||sm==2){
@@ -1116,7 +1216,7 @@ public class MainActivity extends Activity{
       c.addView(ir);}
     }
     if(sm==3){
-     EditText st=new EditText(this);st.setText(Prefs.sp(this).getString("spaceText","cali"));
+     EditText st=new EditText(this);st.setText(Prefs.sp(this).getString("spaceText","user"));
      st.setHint("your spacebar text");st.setHintTextColor(col[4]);st.setTextColor(col[3]);st.setTextSize(15);
      st.setSingleLine(true);st.setBackground(glass(col[1],0x22FFFFFF,16));st.setPadding(dp(14),dp(12),dp(14),dp(12));
      c.addView(st);
@@ -1125,6 +1225,33 @@ public class MainActivity extends Activity{
       if(t.isEmpty()){toast("type something, or pick blank mode");return;}
       if(t.length()>24)t=t.substring(0,24);
       Prefs.sp(this).edit().putString("spaceText",t).apply();toast("spacebar says "+t);build();}));
+    }
+
+    if(sm==5){
+     c.addView(body("tap a preset — previews animate like the real spacebar. your old label setting is kept if you switch back.",col));
+     int curPreset=AppearanceTools.clampSpacePreset(Prefs.i(this,"spacePreset",0));
+     for(int r0=0;r0<AppearanceTools.SPACE_PRESET_NAMES.length;r0+=3){
+      LinearLayout ir=new LinearLayout(this);ir.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams irp=new LinearLayout.LayoutParams(-1,-2);irp.topMargin=dp(8);ir.setLayoutParams(irp);
+      for(int j=r0;j<Math.min(r0+3,AppearanceTools.SPACE_PRESET_NAMES.length);j++){
+       final int jj=j;
+       LinearLayout cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);
+       LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);
+       cp.leftMargin=dp(3);cp.rightMargin=dp(3);cell.setLayoutParams(cp);
+       SpacePresetView pv=new SpacePresetView(col,jj,jj==curPreset);
+       pv.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(44)));
+       cell.addView(pv);
+       TextView nm=text(AppearanceTools.SPACE_PRESET_NAMES[jj],10,
+        jj==curPreset?col[5]:col[4],jj==curPreset);
+       nm.setGravity(Gravity.CENTER);cell.addView(nm);
+       cell.setOnClickListener(v->{Prefs.sp(this).edit()
+        .putInt("spacePreset",jj).putInt("spaceMode",5)
+        .putBoolean("patch_space_logo",true).apply();
+        toast("spacebar: "+AppearanceTools.SPACE_PRESET_NAMES[jj]);build();});
+       ir.addView(cell);}
+      c.addView(ir);}
+     c.addView(miniToggle("animate the preset","patch_space_anim",true,col));
+     c.addView(body("off = static first frame. animation pauses when the keyboard is hidden and only repaints the spacebar.",col));
     }
     if(sm!=4){
      c.addView(miniSlider("spacebar text/icon size","spaceSize",50,200,"%",100,col));
@@ -1144,7 +1271,7 @@ public class MainActivity extends Activity{
     c.addView(primary("all themes",col,v->{tab="Themes";build();}));break;
    case "patch_key_anim": case "patch_anim_toolbar": case "patch_anim_release":
     c.addView(body("preset, color mode, palette, speed, intensity and glow are in the animation studio right below this section, with a live demo.",col));
-    c.addView(primary("open the animation studio",col,v->openSetting("Look & animation","")));break;
+    c.addView(primary("open the animation studio",col,v->openSetting("Theme","")));break;
    case "patch_custom_height": case "patch_accessibility":
     c.addView(miniSlider("keyboard height","height",62,135,"%",86,col));break;
    case "patch_split":
@@ -1178,7 +1305,7 @@ public class MainActivity extends Activity{
     c.addView(body("hold ⌫ and the delete rate ramps up smooth the longer you hold it. off is a steady repeat. slide left from ⌫ deletes the whole word either way.",col));
     c.addView(miniToggle("slide left from ⌫ deletes the word","patch_swipe_delete",true,col));break;
    case "patch_snippets":
-    c.addView(body("built in: ;date ;time ;sig ;clip, then space. yours are edited right below the typing section.",col));break;
+    c.addView(body("built in: ;date ;time ;sig ;clip, then space. yours are edited right below, in typing aids.",col));break;
    case "patch_autofill_inline":
     c.addView(body(autofillStatus(),col));
     c.addView(body("chips come from your password manager, sleekboard never sees your passwords. off means android's classic autofill menu instead.",col));
@@ -1191,7 +1318,7 @@ public class MainActivity extends Activity{
    case "patch_incognito": case "patch_always_incognito":
     c.addView(body("while incognito is on, nothing is learned and no guesses show. clipboard history pauses too.",col));break;
    case "patch_backup":
-    c.addView(body("export and import live right below this section, copy-paste style.",col));break;
+    c.addView(body("export and import live right below, in advanced, copy-paste style.",col));break;
    case "patch_voice": case "patch_voice_beep": case "patch_voice_punct":
    case "patch_voice_compact": case "patch_voice_commands":
     c.addView(body(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
@@ -1233,11 +1360,27 @@ public class MainActivity extends Activity{
    if(raw!=null&&!raw.isEmpty())for(String e:raw.split(",")){int i=e.lastIndexOf(':');
     if(i>0)try{words.put(e.substring(0,i),Integer.parseInt(e.substring(i+1)));}catch(Exception ignored){}}
    if(words.isEmpty())dwc.addView(body("nothing here yet. type a word on the keyboard and tap it in the top bar.",col));
+   {
+    java.util.List<String> suspects=new ArrayList<>();
+    for(Map.Entry<String,Integer> e:words.entrySet())
+     if(TypingTools.likelyMisspelling(e.getKey(),e.getValue(),SleekImeService.DICT_SET,SleekImeService.FIXES)!=null)suspects.add(e.getKey());
+    if(!suspects.isEmpty()){
+     dwc.addView(body(suspects.size()+" learned word(s) look like accidentally saved misspellings (marked ? below). they are not predicted or protected anymore.",col));
+     dwc.addView(primary("forget misspelled learned words",col,v->{
+      java.util.Map<String,Integer> mm=new java.util.HashMap<>(words);
+      for(String w:suspects)mm.remove(w);
+      StringBuilder sb=new StringBuilder();
+      for(Map.Entry<String,Integer> e:mm.entrySet()){if(sb.length()>0)sb.append(',');sb.append(e.getKey()).append(':').append(e.getValue());}
+      Prefs.sp(this).edit().putString("userDict",sb.toString()).apply();
+      toast("forgot "+suspects.size()+" misspelled word(s)");build();}));
+    }
+   }
    int shownWords=0;
    for(Map.Entry<String,Integer> e:words.entrySet()){
     if(shownWords++>=60){dwc.addView(body("and "+(words.size()-60)+" more, learned as you type.",col));break;}
     final String w=e.getKey();
-    TextView row=text((e.getValue()>=90?"★ ":"")+w+"   ·   tap to remove",14,col[3],e.getValue()>=90);
+    String suspect=TypingTools.likelyMisspelling(w,e.getValue(),SleekImeService.DICT_SET,SleekImeService.FIXES);
+    TextView row=text((e.getValue()>=90?"★ ":suspect!=null?"? ":"")+w+(suspect!=null?"  →  "+suspect+"?":"")+"   ·   tap to remove",14,col[3],e.getValue()>=90);
     row.setPadding(dp(4),dp(9),dp(4),dp(9));
     row.setOnClickListener(v->{
      java.util.Map<String,Integer> mm=new java.util.HashMap<>(words);mm.remove(w);
@@ -1249,6 +1392,34 @@ public class MainActivity extends Activity{
    }
   }
   root.addView(dwc);
+  // saved emails: frequent addresses learned in normal text fields
+  // only. list with counts, tap to delete, clear all.
+  LinearLayout em=card(col);em.addView(eyebrow("saved emails",col));
+  java.util.List<TypingTools.EmailEntry> emails=
+   TypingTools.parseEmails(Prefs.sp(this).getString("savedEmails",""));
+  java.util.Collections.sort(emails,(a,b)->Double.compare(
+   TypingTools.emailScore(b,System.currentTimeMillis()),
+   TypingTools.emailScore(a,System.currentTimeMillis())));
+  if(emails.isEmpty())em.addView(body("none yet. type an email in a normal text field and space after it — frequent ones get suggested in the top bar when you type their prefix or the @. never learned from password or email-login fields, never in incognito, on-device only.",col));
+  else em.addView(body("tap an email to delete it. suggested in the top bar when you type its prefix or the @. on-device only, never learned from password/email-login fields.",col));
+  for(TypingTools.EmailEntry e:emails){
+   final String addr=e.email;
+   TextView row=text(addr+"   ·   used "+e.count+"x   ·   tap to delete",14,col[3],false);
+   row.setPadding(dp(4),dp(10),dp(4),dp(10));
+   row.setOnClickListener(v->{
+    java.util.List<TypingTools.EmailEntry> next=new ArrayList<>();
+    for(TypingTools.EmailEntry x:TypingTools.parseEmails(
+      Prefs.sp(this).getString("savedEmails","")))
+     if(!x.email.equals(addr))next.add(x);
+    Prefs.sp(this).edit().putString("savedEmails",
+     TypingTools.serializeEmails(next)).apply();
+    toast("deleted "+addr);build();});
+   em.addView(row);
+  }
+  if(!emails.isEmpty())em.addView(primary("clear saved emails",col,v->{
+   Prefs.sp(this).edit().remove("savedEmails").apply();
+   toast("saved emails cleared");build();}));
+  root.addView(em);
   // blocked corrections manager: fixes you undid stay blocked, and
   // now you can actually see and unblock them.
   LinearLayout bw=card(col);bw.addView(eyebrow("blocked fixes",col));
@@ -1284,7 +1455,7 @@ public class MainActivity extends Activity{
  void snippetsCard(int[] col){
   LinearLayout sc=card(col);sc.addView(eyebrow("snippets",col));
   sc.addView(body("built in: ;date ;time ;sig ;clip. yours go ;shortcut=whatever, one per line, then space expands it.",col));
-  EditText sn=new EditText(this);sn.setText(Prefs.sp(this).getString("snippets",";addr=Example City, ST\n;ty=thank you for real"));
+  EditText sn=new EditText(this);sn.setText(Prefs.sp(this).getString("snippets",";addr=Martinez, CA\n;ty=thank you for real"));
   sn.setTextColor(col[3]);sn.setTextSize(14);sn.setBackground(glass(col[2],0x22FFFFFF,16));
   sn.setPadding(dp(14),dp(12),dp(14),dp(12));sn.setMinLines(3);sc.addView(sn);
   sc.addView(primary("save them",col,v->{Prefs.sp(this).edit().putString("snippets",sn.getText().toString()).apply();toast("saved");}));
@@ -1310,7 +1481,7 @@ public class MainActivity extends Activity{
    cm.setPrimaryClip(ClipData.newPlainText("sleekboard bug report",report));toast("copied, send it over");}));
   root.addView(dc);
   root.addView(rowButton("⌫","forget my words","autocorrect unlearns your words and pairs",col,
-   v->{Prefs.sp(this).edit().remove("userDict").remove("bigrams").apply();toast("forgot them");build();}));
+   v->{Prefs.sp(this).edit().remove("userDict").remove("bigrams").remove("savedEmails").apply();toast("forgot words, pairs and saved emails");build();}));
   root.addView(rowButton("↺","reset everything","theme, settings, sliders, all back to stock",col,
    v->{RootWatcherService.stop(this);Prefs.sp(this).edit().clear().apply();patchQuery="";themeQuery="";expandedPatch="";openDropdown="";scrollByTab.clear();pendingThemes.clear();pendingDict.clear();rootMessage="";toast("reset done");build();}));
  }
@@ -1325,7 +1496,7 @@ public class MainActivity extends Activity{
  }
  View toggleCard(String title,String desc,String key,boolean def,int[] col){
   LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);
-  r.setPadding(dp(16),dp(13),dp(12),dp(13));r.setBackground(glass(col[1],0x22FFFFFF,20));
+  r.setPadding(dp(16),dp(14),dp(12),dp(14));r.setBackground(glass(col[1],0x22FFFFFF,24));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);r.setLayoutParams(lp);
   LinearLayout tx=new LinearLayout(this);tx.setOrientation(LinearLayout.VERTICAL);
   tx.addView(text(title,15,col[3],true));tx.addView(text(desc,12,col[4],false));
@@ -1437,7 +1608,7 @@ public class MainActivity extends Activity{
    public void afterTextChanged(Editable s){
     if(building)return;themeQuery=s.toString();wantSearchFocus=true;
     if(searchRun!=null)handler.removeCallbacks(searchRun);
-    searchRun=()->build();handler.postDelayed(searchRun,350);
+    searchRun=()->build();handler.postDelayed(searchRun,180);
    }});
   root.addView(search);
   if(wantSearchFocus){wantSearchFocus=false;search.post(()->{search.requestFocus();search.setSelection(search.getText().length());});}
@@ -1513,13 +1684,13 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.17.2 (build 25), package com.sleekkeyboard.app\n"
+   +"Version: v0.18.4 (build 30), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"
    +"Theme: "+Prefs.themeName(this)+"\n"
    +"Settings on: "+countOn()+" out of "+SETTINGS.length+(off.length()>0?"\nSettings off: "+off:"\nSettings off: none, all on")+"\n"
-   +"Key press animation: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]+", color mode "+Prefs.i(this,"animColorMode",0)+", speed "+Prefs.i(this,"animSpeed",100)+"%\n"
+   +"Key press animation: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]+", color mode "+Prefs.i(this,"animColorMode",0)+", speed "+Prefs.i(this,"animSpeed",150)+"%\n"
    +"Prediction (next-word guesses): "+(Prefs.b(this,"patch_prediction",true)?"on":"off")
    +", suggestions: "+(Prefs.b(this,"suggestions",true)?"on":"off")
    +", autocorrect: "+(Prefs.b(this,"patch_autocorrect",true)?"on":"off")+"\n"
@@ -1551,7 +1722,7 @@ public class MainActivity extends Activity{
   if(cur!=null&&cur.contains(getPackageName()))status.setText("✓ sleekboard is your keyboard");
   else if(en!=null&&en.contains(getPackageName()))status.setText("✓ it's on — one more tap to switch");
   else status.setText("not on yet — two taps below");}catch(Exception e){status.setText(e.getMessage());}}
- TextView text(String s,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(sp);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);t.setPadding(0,dp(3),0,dp(3));return t;}
+ TextView text(String s,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(sp);t.setTextColor(color);t.setTypeface(Prefs.typeface(this,bold));t.setPadding(0,dp(3),0,dp(3));return t;}
  void preset(int h,int kt,int g,int b){Prefs.sp(this).edit().putInt("height",h).putInt("keyText",kt).putInt("gap",g).putInt("bottom",b).apply();toast("preset on");build();}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
 
@@ -1583,7 +1754,7 @@ public class MainActivity extends Activity{
    +"\nactive animations: "+SleekImeService.devActiveAnims
    +"\nlast pressed key: "+(SleekImeService.devLastKey.isEmpty()?"none yet":SleekImeService.devLastKey)
    +"\npreset: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]
-   +"  •  speed "+Prefs.i(this,"animSpeed",100)+"%  •  intensity "+Prefs.i(this,"animIntensity",100)+"%  •  glow "+Prefs.i(this,"animGlow",100)+"%"
+   +"  •  speed "+Prefs.i(this,"animSpeed",150)+"%  •  intensity "+Prefs.i(this,"animIntensity",100)+"%  •  glow "+Prefs.i(this,"animGlow",100)+"%"
    +"\ngeometry: "+(SleekImeService.devGeometry.isEmpty()?"no data yet":SleekImeService.devGeometry),col));
   dc.addView(miniToggle("collect frame stats","dev_frame_stats",false,col));
   dc.addView(secondary("refresh numbers",col,v->build()));
@@ -1660,7 +1831,7 @@ public class MainActivity extends Activity{
    ac.addView(text(Prefs.ANIM_PALETTE_NAMES[i],12,col[4],true));
    ac.addView(paletteStrip(i,col));
   }
-  ac.addView(primary("open animation studio",col,v->openSetting("Look & animation","patch_key_anim")));
+  ac.addView(primary("open animation studio",col,v->openSetting("Theme","patch_key_anim")));
   root.addView(ac);
   // safe mode + resets
   LinearLayout sc=card(col);
@@ -1716,7 +1887,7 @@ public class MainActivity extends Activity{
   root.addView(ec);
   // hide tab
   LinearLayout hc=card(col);
-  hc.addView(body("done poking around? hide this tab. bring it back in settings > privacy & system.",col));
+  hc.addView(body("done poking around? hide this tab. bring it back in settings > advanced.",col));
   hc.addView(primary("hide dev tab",col,v->{
    Prefs.sp(this).edit().putBoolean("showDevTab",false).apply();tab="Home";build();}));
   root.addView(hc);
@@ -1848,7 +2019,7 @@ public class MainActivity extends Activity{
  }
  Button secondary(String s,int[] col,View.OnClickListener l){
   Button b=new Button(this);b.setText(s);b.setTextColor(col[3]);b.setAllCaps(false);
-  b.setTextSize(13);b.setTypeface(Typeface.DEFAULT_BOLD);
+  b.setTextSize(13);b.setTypeface(Prefs.typeface(this,true));
   b.setBackground(glass(col[2],0x33FFFFFF,16));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
   lp.topMargin=dp(6);b.setLayoutParams(lp);b.setPadding(dp(10),dp(10),dp(10),dp(10));
@@ -1941,7 +2112,7 @@ public class MainActivity extends Activity{
  }
  String appVersionName(){
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-  catch(Throwable e){return "0.17.2";}
+  catch(Throwable e){return "0.18.4";}
  }
  int appVersionCode(){
   try{
@@ -2027,7 +2198,7 @@ public class MainActivity extends Activity{
    }
    build();
   }));
-  c.addView(rootToggle("show root tab","hide it here or in settings > more","showRootTab",false,col,on->{
+  c.addView(rootToggle("show root tab","hide it here or in settings > advanced","showRootTab",false,col,on->{
    if(!on)tab="Home";
    build();
   }));

@@ -60,6 +60,7 @@ public class SleekImeService extends InputMethodService {
     int mode = MODE_ALPHA;
     boolean shift = false, caps = false;
     String currentWord = "";
+    String currentWordTyped = ""; // exact case as typed/in field
     KbView view;
     LinearLayout rootView, inlineRow;
     HorizontalScrollView inlineScroll;
@@ -68,6 +69,7 @@ public class SleekImeService extends InputMethodService {
     // quick paste: most recent copy, offered as a chip in the top bar
     String quickPasteText = null, lastSeenClip = null, quickPasteDismissed = null;
     long quickPasteAt = 0; long lastSpaceAt=0; boolean lastWasCorrection=false;
+    int wordEdits=0; // backspaces inside the word being typed (spelled-out signal)
     int inlineGen = 0;
     String lastEditorKey = "";
     final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -99,17 +101,7 @@ public class SleekImeService extends InputMethodService {
                 || k.equals("patch_hub_toolbar") || k.equals("emojiTone"));
     }
 
-    static final String[] DICT = ("the of and a to in is you that it he was for on are as with his they I at be this have from or one had by word but not what all were we when your can said there use an each which she do how their if will up other about out many then them these so some her would make like him into time has look two more write go see number no way could people my than first water been call who oil its now find long down day did get come made may part over new sound take only little work know place year live me back give most very after thing our just name good sentence man think say great where help through much before line right too mean old any same tell boy follow came want show also around form three small set put end does another large must big even such because turn here why ask went men read need land different home us move try kind hand picture again change off play spell air away animal house point page letter mother answer found study still learn should world high every near add food between own below country plant last school father keep tree never start city earth eye light thought head under story saw left few while along might close something seem next hard open example begin life always those both paper together got group often run hello thanks please yes yeah okay sorry love like good morning night today tomorrow yesterday really gonna wanna gotta dude bro lol lmao nice cool awesome sick fire pink purple keyboard phone android google message text call home work money food hungry tired sleep game play win lose team friend family happy sad angry funny crazy wild sleek phantom drift car garage don't can't won't isn't didn't couldn't shouldn't wouldn't haven't hasn't i'm i've i'll i'd you're you've you'll you'd he's she's it's we're we've we'll they're they've that's what's there's here's let's ain't "
-        + "about above across after again against all almost alone along already also although always among another answer any anyone anything around ask asked away back because become been before began behind below between book both brought call came cannot car cat catch caught center certain change city class clear close cold come company complete contain course cover cut dark day decide deep develop different dog door down draw dry during each early earth eat edge enough even ever every example face fact fall family far farm fast father feel feet few field fig file final find fine finger fire first fish five fly follow food foot form found four fraction free friend front full game garden gas gather general get girl give glad glass go gold gone good govern grass great green ground group grow guess gun hair half hand happen happy hard has hat have head hear heart heat heavy held help her here high hill him his history hit hold hole home horse hot hour house how huge human hundred hunt hurry ice idea inch include indicate industry insect instrument interest invent iron island it job join joy jump just keep key kill kind king knew known lady lake land language large last late laugh law lay lead learn leave led left leg length less let letter level lie life lift light like line list listen little live locate log lone long look lost lot love low machine made main major make man many map mark market master matter may me mean measure meet melody member men middle might mile milk mind minute miss modern molecule moment money month moon more morning most mother motion mount mouth move much multiply must my name nation natural near necessary need neighbor never new next night no north note nothing notice noun now number numeral object observe occur ocean of off offer office often oh oil old on once one only open operate opposite or organ original other our out over own oxygen page pair paper paragraph parent park part particular party pass pattern pay people per perhaps period person phrase pick picture piece pitch place plain plan plane planet play please plural poem point poor popular port pose possible pound power practice prepare present press pretty print probable problem process produce product proper property protect prove pull push put quart question quick quiet quite quotient race radio rail rain raise ran range rather reach read ready real reason receive record red region remember repeat reply represent rest result rich ride right ring rise river road rock roll room root rope rose round row rub rule run safe said sail same sand sat save saw say scale school science score sea search season seat second section segment select self sell send sense sent separate serve set settle seven several shall shape share sharp she sheet shell shine ship shoe shop short should shout show side sight sign silent silver similar simple since sing sister sit six size skill skin sleep slip slow small smell smile snow so soft soil soldier solution some son song soon sound south space speak special speed spell spend spot spread spring square stand star state station stay steam steel step stick still stone stood stop store story straight strange stream street string strong student study subject substance subtract success such sudden suffix sugar suggest suit summer sun supply support surface symbol system table tail take talk tall teach team tell temperature ten term test than thank that the their them then there these they thick thin thing think third this those though thought thousand three through throw thus tie time tiny tire to together told tone too took top total touch toward town track trade train travel tree triangle trip trouble truck true try tube turn two type under unit until up us use usual valley value various verb very view village visit voice vowel wait walk wall want war warm wash watch water wave way we wear weather week weight well went were west wet wheel when where which while white who whole whose why wide wife wild will win window wing winter wire wish with woman women wonder wood word work world would write written wrong yard year yellow yes yet you young your you're "
-        + "actually literally basically honestly seriously probably definitely maybe really very just like well right okay yeah yes no not never always sometimes often today tonight tomorrow yesterday morning afternoon evening night week weekend month year time day hour minute second phone text message call email app game music video photo picture camera money cash card bank store shop food coffee water beer pizza burger taco breakfast lunch dinner hungry tired sleep awake work job home house room door key car bus train road street city town park beach mountain river lake dog cat bird fish horse animal friend family mom dad sister brother baby kid people person man woman girl boy guy dude bro love happy sad angry mad scared tired sick hurt pain head heart body hand foot eye ear mouth hair face clothes shirt pants shoes hat jacket phone computer keyboard screen battery charger wifi internet password account login user name address number price free cheap expensive good bad great awesome amazing cool nice sweet sick fire lit dope gucci sleek phantom violet pink purple black white red blue green yellow orange "
-        + "am an as at be by do go hi if in is it me my no of oh ok on or so to up us we get got let put set run try ask end far few fun guy hot job kid law lot low mad man mom dad new now old one our out own pay say see sit six ten top two use war way who why win add age ago air art bad bag bar bed big bit box boy bus buy cup cut day die "
-        + "going getting making taking looking seeing feeling needing saying trying using running bringing coming doing having being working playing watching reading writing driving living loving moving leaving becoming happening following stopping shopping planning hoping dancing closing opening starting waiting talking walking thinking knowing showing giving telling calling helping turning pointing putting sitting standing meeting paying learning changing leading understanding watching following speaking creating allowing adding spending growing opening walking winning teaching offering remembering considering appearing buying serving dying sending building staying falling cutting reaching killing remaining "
-        + "things stuff kind sort part place point question problem fact case system program example business issue side head hour game line end member pay law meet city almost include continue later real much provide service important away until power often yet political among ever stand bad lose however almost include continue "
-        + "hey bye thanks please sorry hello morning tonight weekend birthday dinner lunch breakfast coffee really actually literally basically honestly seriously probably definitely maybe always sometimes often never ever already still just even also back down over under again once here there where when what which while about after before between through during without within along across behind beyond plus except around among "
-        + "yeah yep nope nah gonna wanna gotta kinda sorta dunno lemme gimme gotcha dude bro lol omg wow yay oops hmm huh shh "
-        + "sleekboard launcher keyboard phone android google message texting calling gaming drifting garage phantom violet "
-        + "bring spelling experience immediately restaurant calendar disappear existence maintenance possession preference rhythm tendency vacuum wherever occasion relevant speech truly believe embarrass accommodate millennium questionnaire government environment knowledge library public language finally basically actually probably usually especially collectible conscious drumming independent liaison noticeable repetition succeed supersede vegetarian vigilance yield harass jewelry judgment maneuver misspell pavilion perseverance playwright pronunciation recommended resistance similar successful tattoo receive address separate definitely friend tomorrow yesterday really happened occurred until within coming writing window hungry problem "+
-        "about above across after again against all almost alone along already also although always among another answer any anyone anything around ask asked away back because become been before began behind below between book both brought call came cannot car cat catch caught center certain change city class clear close cold come company complete contain course cover cut dark day decide deep develop different dog door down draw dry during each early earth eat edge enough even ever every example face fact fall family far farm fast father feel feet few field fig file final find fine finger fire first fish five fly follow food foot form found four fraction free friend front full game garden gas gather general get girl give glad glass go gold gone good govern grass great green ground group grow guess gun hair half hand happen happy hard has hat have head hear heart heat heavy held help her here high hill him his history hit hold hole home horse hot hour house how huge human hundred hunt hurry ice idea inch include indicate industry insect instrument interest invent iron island it job join joy jump just keep key kill kind king knew known lady lake land language large last late laugh law lay lead learn leave led left leg length less let letter level lie life lift light like line list listen little live locate log lone long look lost lot love low machine made main major make man many map mark market master matter may me mean measure meet melody member men middle might mile milk mind minute miss modern molecule moment money month moon more morning most mother motion mount mouth move much multiply must my name nation natural near necessary need neighbor never new next night no north note nothing notice noun now number numeral object observe occur ocean of off offer office often oh oil old on once one only open operate opposite or organ original other our out over own oxygen page pair paper paragraph parent park part particular party pass pattern pay people per perhaps period person phrase pick picture piece pitch place plain plan plane planet play please plural poem point poor popular port pose possible pound power practice prepare present press pretty print probable problem process produce product proper property protect prove pull push put quart question quick quiet quite quotient race radio rail rain raise ran range rather reach read ready real reason receive record red region remember repeat reply represent rest result rich ride right ring rise river road rock roll room root rope rose round row rub rule run safe said sail same sand sat save saw say scale school science score sea search season seat second section segment select self sell send sense sent separate serve set settle seven several shall shape share sharp she sheet shell shine ship shoe shop short should shout show side sight sign silent silver similar simple since sing sister sit six size skill skin sleep slip slow small smell smile snow so soft soil soldier solution some son song soon sound south space speak special speed spell spend spot spread spring square stand star state station stay steam steel step stick still stone stood stop store story straight strange stream street string strong student study subject substance subtract success such sudden suffix sugar suggest suit summer sun supply support surface symbol system table tail take talk tall teach team tell temperature ten term test than thank that the their them then there these they thick thin thing think third this those though thought thousand three through throw thus tie time tiny tire to together told tone too took top total touch toward town track trade train travel tree triangle trip trouble truck true try tube turn two type under unit until up us use usual valley value various verb very view village visit voice vowel wait walk wall want war warm wash watch water wave way we wear weather week weight well went were west wet wheel when where which while white who whole whose why wide wife wild will win window wing winter wire wish with woman women wonder wood word work world would write written wrong yard year yellow yes yet you young your youre brother sister mother father friend friends family people person someone anyone everyone nobody somebody anybody everybody something anything everything nothing somewhere anywhere everywhere nowhere somehow anyhow anyway however therefore meanwhile otherwise instead besides finally recently currently probably definitely certainly maybe perhaps almost already always sometimes often never really actually basically literally honestly seriously hopefully luckily unfortunately suddenly immediately eventually finally").split(" ");
+    static final String[] DICT = TypingTools.DICTIONARY;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -337,7 +329,7 @@ public class SleekImeService extends InputMethodService {
     }
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        mode = MODE_ALPHA; caps = false; currentWord = ""; prevWord = "";
+        mode = MODE_ALPHA; caps = false; currentWord = ""; prevWord = ""; wordEdits=0;
         if (view != null) {
             view.hubSearchTarget = -1; view.snippetStage = -1;
             view.hubQuery = ""; view.hubClipSettings = false;
@@ -365,7 +357,7 @@ public class SleekImeService extends InputMethodService {
             InputConnection c = ic();
             CharSequence before = c != null ? c.getTextBeforeCursor(96, 0) : null;
             if (before == null || before.length() == 0) {
-                currentWord = ""; prevWord = ""; sentenceStart = true;
+                currentWord = ""; currentWordTyped = ""; prevWord = ""; sentenceStart = true;
                 if (flag("patch_autocap", true) && !sensitiveField()) shift = true;
                 return;
             }
@@ -376,6 +368,7 @@ public class SleekImeService extends InputMethodService {
             String headTrim = head.trim();
             if (i < b.length() && (i == 0 || !Character.isDigit(b.charAt(i - 1)))) {
                 currentWord = b.substring(i).toLowerCase();
+                currentWordTyped = b.substring(i);
                 String[] parts = headTrim.toLowerCase().split("[^a-z']+");
                 prevWord = parts.length > 0 && !parts[parts.length - 1].isEmpty()
                         ? parts[parts.length - 1] : "";
@@ -392,7 +385,7 @@ public class SleekImeService extends InputMethodService {
         } catch (Exception ignored) {}
     }
     void syncSoon() {
-        mainHandler.postDelayed(() -> { syncFromField(); if (view != null) view.invalidate(); }, 40);
+        mainHandler.postDelayed(() -> { syncFromField(); if (view != null) view.invalidate(); }, 16);
     }
 
     // ---------- password managers: inline autofill (Android 11+) ----------
@@ -781,8 +774,9 @@ public class SleekImeService extends InputMethodService {
             c.commitText(" ", 1);
         }
         if(flag("patch_autocap",true)&&(s.equals(".")||s.equals("!")||s.equals("?")))shift=true;
-        if (s.length() == 1 && Character.isLetterOrDigit(s.charAt(0))) currentWord += s.toLowerCase();
-        else if (s.equals("'") || s.equals("\u2019")) currentWord += "'";
+        if (s.length() > 1) learnEmailsIn(s);
+        if (s.length() == 1 && Character.isLetterOrDigit(s.charAt(0))) { currentWord += s.toLowerCase(); currentWordTyped += s; }
+        else if (s.equals("'") || s.equals("\u2019")) { currentWord += "'"; currentWordTyped += "'"; }
         else if (s.equals(";") && currentWord.isEmpty()) currentWord = ";"; // snippet start
         else if (s.length() == 1 && "+-*/.".contains(s)
                 && currentWord.matches("[0-9.]+")) currentWord += s; // calculator / decimal
@@ -809,6 +803,7 @@ public class SleekImeService extends InputMethodService {
             } catch (Exception ignored) {}
             lastCorrected = null; lastOriginal = null;
         }
+        if(!currentWord.isEmpty())wordEdits++;
         CharSequence sel = c.getSelectedText(0);
         if (sel != null && sel.length() > 0) c.commitText("", 1);
         else c.deleteSurroundingText(1, 0);
@@ -823,6 +818,7 @@ public class SleekImeService extends InputMethodService {
         if (n <= 0) return;
         InputConnection c = ic(); if (c == null) return;
         lastCorrected = null; lastOriginal = null;
+        if(!currentWord.isEmpty())wordEdits++;
         CharSequence sel = c.getSelectedText(0);
         if (sel != null && sel.length() > 0) { c.commitText("", 1); syncFromField(); return; }
         c.deleteSurroundingText(n, 0);
@@ -843,6 +839,8 @@ public class SleekImeService extends InputMethodService {
     }
     void enter() {
         InputConnection c = ic(); if (c == null) return;
+        String frag = emailFragmentFromField();
+        if (TypingTools.isEmail(frag)) learnEmail(frag);
         EditorInfo ei = getCurrentInputEditorInfo();
         int action = ei != null ? (ei.imeOptions & EditorInfo.IME_MASK_ACTION) : EditorInfo.IME_ACTION_NONE;
         boolean noEnter = ei != null && (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
@@ -884,53 +882,7 @@ public class SleekImeService extends InputMethodService {
     }
 
     // ---------- autocorrect (offline, original) ----------
-    static final java.util.Map<String,String> FIXES = new java.util.HashMap<>();
-    static {
-        String[][] f = {
-            {"teh","the"},{"recieve","receive"},{"adress","address"},{"seperate","separate"},
-            {"definately","definitely"},{"alot","a lot"},{"cant","can't"},{"dont","don't"},
-            {"wont","won't"},{"isnt","isn't"},{"didnt","didn't"},{"couldnt","couldn't"},
-            {"shouldnt","shouldn't"},{"wouldnt","wouldn't"},{"havent","haven't"},{"hasnt","hasn't"},
-            {"im","I'm"},{"ive","I've"},{"thats","that's"},{"whats","what's"},{"lets","let's"},
-            {"youre","you're"},{"theyre","they're"},{"weve","we've"},{"becuase","because"},{"becausee","because"},{"freind","friend"},
-            {"frined","friend"},{"tomorow","tomorrow"},{"tommorow","tomorrow"},{"yesturday","yesterday"},
-            {"realy","really"},{"verry","very"},{"happend","happened"},{"occured","occurred"},
-            {"untill","until"},{"withing","within"},{"goverment","government"},{"enviroment","environment"},
-            {"knowlege","knowledge"},{"libary","library"},{"publich","public"},{"comming","coming"},
-            {"writting","writing"},{"langage","language"},{"experiance","experience"},{"finaly","finally"},
-            {"basicly","basically"},{"actualy","actually"},{"probaly","probably"},{"usualy","usually"},
-            {"especialy","especially"},{"immediatly","immediately"},{"neccessary","necessary"},
-            {"accomodate","accommodate"},{"embarass","embarrass"},{"millenium","millennium"},
-            {"questionaire","questionnaire"},{"restaraunt","restaurant"},{"tommorrow","tomorrow"},
-            {"wich","which"},{"thier","their"},{"theree","there"},{"aboutt","about"},{"peopel","people"},
-            {"littel","little"},{"goood","good"},{"gud","good"},{"pls","please"},{"thx","thanks"},
-            {"msg","message"},{"tmrw","tomorrow"},{"todays","today's"},{"tonites","tonight's"},
-            {"wierd","weird"},{"seige","siege"},{"peice","piece"},{"acheive","achieve"},
-            {"beleive","believe"},{"calender","calendar"},{"cemetary","cemetery"},{"changable","changeable"},
-            {"collectable","collectible"},{"concious","conscious"},{"dissapear","disappear"},
-            {"druming","drumming"},{"existance","existence"},{"independant","independent"},
-            {"liason","liaison"},{"maintainance","maintenance"},{"noticable","noticeable"},
-            {"posession","possession"},{"preferance","preference"},{"refering","referring"},
-            {"rember","remember"},{"remeber","remember"},{"repitition","repetition"},
-            {"rythm","rhythm"},{"sucess","success"},{"supercede","supersede"},{"tendancy","tendency"},
-            {"vaccum","vacuum"},{"vegeterian","vegetarian"},{"vigilence","vigilance"},
-            {"whereever","wherever"},{"writen","written"},{"yeild","yield"},{"harrass","harass"},
-            {"jewlery","jewelry"},{"judgement","judgment"},
-            {"manoeuver","maneuver"},{"mispell","misspell"},{"neigbor","neighbor"},
-            {"occassion","occasion"},{"pavillion","pavilion"},{"perseverence","perseverance"},
-            {"playright","playwright"},{"pronounciation","pronunciation"},{"reccomended","recommended"},
-            {"relevent","relevant"},{"resistence","resistance"},{"sieze","seize"},{"similiar","similar"},
-            {"speach","speech"},{"succesful","successful"},{"tatoo","tattoo"},{"truely","truly"},
-            {"vaccuum","vacuum"},{"withh","with"},{"workign","working"},{"comign","coming"},
-            {"goign","going"},{"doign","doing"},{"makign","making"},{"takign","taking"},
-            {"geting","getting"},{"puting","putting"},{"runing","running"},{"stoping","stopping"},
-            {"planing","planning"},{"shoping","shopping"},{"hopingg","hoping"},{"loveing","loving"},
-            {"liveing","living"},{"moveing","moving"},{"useing","using"},{"closeing","closing"},
-            {"danceing","dancing"},{"writeing","writing"},{"driveing","driving"},{"comeing","coming"},
-            {"becomeing","becoming"},{"leaveing","leaving"},{"giveing","giving"},{"haveing","having"}
-        };
-        for (String[] e : f) FIXES.put(e[0], e[1]);
-    }
+    static final java.util.Map<String,String> FIXES = TypingTools.FIXES;
     static final java.util.Set<String> DICT_SET = new java.util.HashSet<>(java.util.Arrays.asList(DICT));
     java.util.Map<String,Integer> userDict() {
         java.util.Map<String,Integer> m = new java.util.HashMap<>();
@@ -958,10 +910,62 @@ public class SleekImeService extends InputMethodService {
         Prefs.sp(this).edit().putString("blockedWords",String.join(",",b)).apply();
         TypingTools.Diag.log("blocked correction/suggestion "+w);
     }
+    // Accidentally saved misspelling? (learned, not explicit, one slip
+    // from a real word.) Those must not get protected or predicted.
+    String suspectFix(String w,int count){
+        return TypingTools.likelyMisspelling(w,count,DICT_SET,FIXES);
+    }
+    boolean suspectLearned(String w){
+        Integer n=userDict().get(w);
+        return n!=null&&suspectFix(w,n)!=null;
+    }
+    // ---- saved emails: frequent addresses, on-device only ----
+    // Learned only in normal text fields: never password/email-login
+    // sensitive fields, never incognito, never when learning is off.
+    // Stored in the same prefs file as the dictionary, so installs-
+    // over keeps them; manage/delete in settings > dictionary.
+    String emailFragmentFromField() {
+        try {
+            InputConnection c = ic();
+            CharSequence before = c != null ? c.getTextBeforeCursor(96, 0) : null;
+            return TypingTools.emailFragment(before == null ? "" : before.toString());
+        } catch (Exception e) { return ""; }
+    }
+    boolean emailLearningOn() {
+        return flag("patch_learn_emails", true)
+            && flag("patch_learn_words", true) && !learningBlocked();
+    }
+    void learnEmail(String email) {
+        if (!emailLearningOn() || !TypingTools.isEmail(email)) return;
+        java.util.List<TypingTools.EmailEntry> entries =
+            TypingTools.parseEmails(Prefs.sp(this).getString("savedEmails", ""));
+        entries = TypingTools.learnEmail(entries, email,
+            System.currentTimeMillis(), 50);
+        Prefs.sp(this).edit().putString("savedEmails",
+            TypingTools.serializeEmails(entries)).apply();
+    }
+    void learnEmailsIn(String text) {
+        if (!emailLearningOn() || text == null || !text.contains("@")) return;
+        for (String e : TypingTools.extractEmails(text)) learnEmail(e);
+    }
+    java.util.List<String> emailSuggestions(String fragment) {
+        if (!flag("patch_learn_emails", true) || sensitiveField() || incognito())
+            return new ArrayList<>();
+        return TypingTools.rankEmails(fragment,
+            TypingTools.parseEmails(Prefs.sp(this).getString("savedEmails", "")),
+            System.currentTimeMillis(), suggCount());
+    }
     void learnWord(String w) {
         if (!flag("patch_learn_words", true) || learningBlocked()) return;
         if (w.length() < 3 || !w.matches("[a-z']+")) return;
         if (EXPAND.containsKey(w) || w.equals("ur")) return;
+        // Never learn a likely typo: that is how a misspelling used to
+        // get saved, then protected, then predicted forever. Explicit
+        // add (tap typed word / dictionary) still saves anything.
+        Integer existing=userDict().get(w);
+        if((existing==null||existing<90)&&suspectFix(w,existing==null?0:existing)!=null){
+            TypingTools.Diag.log("not learning likely typo "+w);return;
+        }
         java.util.Map<String,Integer> m = userDict();
         m.put(w, Math.min(99, (m.containsKey(w) ? m.get(w) : 0) + 1));
         if (m.size() > 400) { // drop least-used
@@ -1090,6 +1094,16 @@ public class SleekImeService extends InputMethodService {
         saveUserDict(m);
         toast("added \u201c" + lw + "\u201d to your dictionary");
     }
+    // Auto-protect a word spelled out on purpose: same star tier as an
+    // explicit dictionary add, so it is never corrected/expanded away.
+    void protectWord(String w){
+        if(incognito()||sensitiveField())return;
+        java.util.Map<String,Integer> m=userDict();
+        if(m.containsKey(w)&&m.get(w)>=90)return;
+        m.put(w,99);saveUserDict(m);
+        TypingTools.Diag.log("auto-protected spelled-out word "+w);
+        toast("keeping \u201c"+w+"\u201d exactly as typed");
+    }
     void removeFromDictionary(String w) {
         java.util.Map<String,Integer> m = userDict();
         if (m.remove(w.toLowerCase()) != null) {
@@ -1097,68 +1111,57 @@ public class SleekImeService extends InputMethodService {
             toast("removed \u201c" + w.toLowerCase() + "\u201d from your dictionary");
         }
     }
-    // Ranked correction candidates for a typed word. Autocorrect only
-    // auto-applies the top one when it is unambiguous (known fix, shorthand
-    // expansion, or a unique closest dictionary word); the rest are offered
-    // in the top bar to tap. Guessing between two equally-close words is
-    // how valid words like "cat" used to get mangled.
+    // Ranked correction candidates (pure scoring in TypingTools,
+    // unit-tested off-device): spatial slips + transpositions cheap,
+    // first-letter mismatch penalized, frequency/common/context shape
+    // the ranking, confidence = ranked score margin + absolute
+    // distance. Cached per word+context so the strip and the space
+    // commit share one dictionary scan.
+    String rankedCacheKey = null;
+    List<TypingTools.Candidate> rankedCache = null;
+    void ensureContextSets() {
+        String raw = Prefs.sp(this).getString("bigrams", "");
+        String key = prevWord + "|" + (raw == null ? 0 : raw.hashCode());
+        if (!key.equals(ctxCacheKey)) {
+            ctxCacheKey = key;
+            ctxLearned = prevWord == null || prevWord.isEmpty()
+                ? new java.util.HashSet<>() : new java.util.HashSet<>(learnedNext(prevWord));
+            ctxNext = new java.util.HashSet<>();
+            String[] next = prevWord == null ? null : NEXT_WORD.get(prevWord);
+            if (next != null) ctxNext.addAll(java.util.Arrays.asList(next));
+        }
+    }
+    List<TypingTools.Candidate> rankedFor(String w) {
+        if (w == null) return new ArrayList<>();
+        String lw = w.toLowerCase().replace('\u2019', '\'');
+        String udRaw = Prefs.sp(this).getString("userDict", "");
+        String key = lw + "|" + prevWord + "|" + suppressWord + "|"
+            + (udRaw == null ? 0 : udRaw.hashCode()) + "|"
+            + Prefs.sp(this).getString("blockedWords", "").hashCode() + "|"
+            + flag("patch_expand", true);
+        if (key.equals(rankedCacheKey) && rankedCache != null) return rankedCache;
+        ensureContextSets();
+        java.util.Map<String,Integer> ud = userDict();
+        java.util.Map<String,Double> weights = new java.util.HashMap<>();
+        long now = System.currentTimeMillis();
+        for (java.util.Map.Entry<String,Integer> e : ud.entrySet())
+            weights.put(e.getKey(), TypingTools.learnedWeight(
+                e.getValue(), learnedAt(e.getKey()), now));
+        List<TypingTools.Candidate> ranked = TypingTools.rankedCorrections(
+            lw, ud, weights, blockedWords(), ctxLearned, ctxNext,
+            expansionFor(lw), suppressWord);
+        rankedCacheKey = key;
+        rankedCache = ranked;
+        return ranked;
+    }
     List<String> correctionCandidates(String w) {
         List<String> out = new ArrayList<>();
-        if (w == null) return out;
-        String lw = w.toLowerCase().replace('\u2019', '\'');
-        if (lw.isEmpty() || !lw.matches("[a-z']+") || lw.equals(suppressWord) || TypingTools.protectedToken(w) || blockedWords().contains(lw)) return out;
-        java.util.Map<String,Integer> ud = userDict();
-        if (ud.containsKey(lw) && ud.get(lw) >= 90) return out;
-        java.util.Set<String> blocked = blockedWords();
-        String exp = expansionFor(lw);
-        if (exp != null) { if (!blocked.contains(lw+">"+exp.toLowerCase())) out.add(exp); return out; }
-        if (FIXES.containsKey(lw)) { if (!blocked.contains(lw+">"+FIXES.get(lw).toLowerCase())) out.add(FIXES.get(lw)); return out; }
-        if (lw.length() < 2 || DICT_SET.contains(lw)) return out;
-        if (ud.containsKey(lw) && ud.get(lw) >= 2) return out;
-        if (lw.contains("'")) return out; // contractions/possessives: leave them
-        // Weighted scoring: spatial slips and transpositions are cheap,
-        // frequency (dictionary order) breaks ties, context boosts words
-        // that fit after the previous word. Short words get a tight cap
-        // so a 3-letter fragment is not "corrected" into a guess.
-        double cap = lw.length() <= 4 ? 1.0 : (lw.length() <= 6 ? 1.6 : 2.2);
-        java.util.List<Object[]> scored = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (int i = 0; i < DICT.length; i++) {
-            String cand = DICT[i];
-            if (cand.length() < 3 || cand.contains("'") || !seen.add(cand)
-                    || Math.abs(cand.length() - lw.length()) > 2) continue;
-            double d = weightedDist(lw, cand);
-            if (d <= cap) scored.add(new Object[]{cand, d + Math.log1p(i) / 40.0 + contextPenalty(cand) + commonBoost(cand) * 0.6});
-        }
-        for (java.util.Map.Entry<String,Integer> e : ud.entrySet()) {
-            String cand = e.getKey();
-            if (cand.length() < 3 || cand.contains("'") || seen.contains(cand)
-                    || Math.abs(cand.length() - lw.length()) > 2) continue;
-            double d = weightedDist(lw, cand);
-            if (d <= cap) scored.add(new Object[]{cand,
-                    d - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())*0.7 + contextPenalty(cand)});
-        }
-        java.util.Collections.sort(scored, (a, b) ->
-                Double.compare((Double) a[1], (Double) b[1]));
-        for (Object[] e : scored) {
-            if (blocked.contains(lw+">"+((String)e[0]).toLowerCase())) continue;
-            if (!out.contains(e[0])) out.add((String) e[0]);
-            if (out.size() >= 3) break;
-        }
+        for (TypingTools.Candidate c : rankedFor(w)) out.add(c.word);
         return out;
     }
     // Everyday words get a ranking nudge over rarer dictionary neighbors
     // (pro -> problem, not prove; win -> window, not wing).
-    static final java.util.Set<String> COMMON = new java.util.HashSet<>(java.util.Arrays.asList(
-        "thanks","hello","please","sorry","tomorrow","tonight","weekend","birthday",
-        "problem","probably","definitely","really","actually","basically","literally",
-        "honestly","seriously","morning","night","phone","message","keyboard","friend",
-        "family","happy","love","good","great","awesome","money","coffee","food",
-        "home","work","game","music","video","picture","people","thing","things",
-        "stuff","window","hungry","tired","sleep","sleek","phantom","drift","garage",
-        "pink","purple","welcome","because","going","getting","making","looking",
-        "feeling","needing","saying","trying","using","running","bringing","coming",
-        "doing","having","being","working","playing","watching","reading","writing"));
+    static final java.util.Set<String> COMMON = TypingTools.COMMON;
     static double commonBoost(String cand) { return COMMON.contains(cand) ? -0.18 : 0; }
     // Negative = fits the context (learned pair / common next word).
     String ctxCacheKey = null;
@@ -1166,15 +1169,7 @@ public class SleekImeService extends InputMethodService {
     java.util.Set<String> ctxNext = new java.util.HashSet<>();
     double contextPenalty(String cand) {
         if (prevWord == null || prevWord.isEmpty()) return 0;
-        String raw = Prefs.sp(this).getString("bigrams", "");
-        String key = prevWord + "|" + (raw == null ? 0 : raw.hashCode());
-        if (!key.equals(ctxCacheKey)) {
-            ctxCacheKey = key;
-            ctxLearned = new java.util.HashSet<>(learnedNext(prevWord));
-            ctxNext = new java.util.HashSet<>();
-            String[] next = NEXT_WORD.get(prevWord);
-            if (next != null) ctxNext.addAll(java.util.Arrays.asList(next));
-        }
+        ensureContextSets();
         if (ctxLearned.contains(cand)) return -0.8;
         if (ctxNext.contains(cand)) return -0.5;
         return 0;
@@ -1198,8 +1193,12 @@ public class SleekImeService extends InputMethodService {
                 score = Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
             } else if (w.length() >= 3 && cand.length() >= w.length()) {
                 double d = weightedDist(w, cand.substring(0, w.length()));
-                if (d > (w.length() <= 4 ? 0.6 : 1.0)) continue;
-                score = 1.0 + d + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
+                if (d <= (w.length() <= 4 ? 0.6 : 1.0)) {
+                    score = 1.0 + d + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
+                } else if (TypingTools.subsequence(w,cand)) {
+                    // letters all there, just scrambled/dropped: still predict it
+                    score = 2.2 + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
+                } else continue;
             } else continue;
             if (cand.contains("'")) score += 0.4;
             score += contextPenalty(cand) + commonBoost(cand);
@@ -1209,7 +1208,8 @@ public class SleekImeService extends InputMethodService {
         }
         for (java.util.Map.Entry<String,Integer> e : ud.entrySet()) {
             String cand = e.getKey();
-            if (cand.equals(w) || !cand.startsWith(w) || seen.contains(cand)) continue;
+            if (cand.equals(w) || !cand.startsWith(w) || seen.contains(cand)
+                    || suspectFix(cand,e.getValue())!=null) continue;
             scored.add(new Object[]{cand, -0.5 - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())
                     + contextPenalty(cand)});
         }
@@ -1224,16 +1224,9 @@ public class SleekImeService extends InputMethodService {
     boolean correctionIsConfident(String w, List<String> cands) {
         if (cands.isEmpty()) return false;
         String lw = w.toLowerCase().replace('\u2019', '\'');
-        if (expansionFor(lw) != null || FIXES.containsKey(lw)) return true;
-        if (lw.length() < 3) return false; // fragments: suggest, never auto-replace
-        if (cands.size() == 1) return true;
-        double d0 = weightedDist(lw, cands.get(0)) + contextPenalty(cands.get(0));
-        double d1 = weightedDist(lw, cands.get(1)) + contextPenalty(cands.get(1));
-        // Only auto-apply with a clear margin. Two close guesses means
-        // show them in the strip and let the human pick (helo could be
-        // hello or help; guessing wrong is worse than not guessing).
-        int st=Math.max(0,Math.min(2,Prefs.i(this,"autocorrectStrength",1)));
-        return d1 - d0 >= (st==0?0.95:(st==2?0.25:0.55));
+        boolean known = expansionFor(lw) != null || FIXES.containsKey(lw);
+        int st = Math.max(0, Math.min(2, Prefs.i(this, "autocorrectStrength", 1)));
+        return TypingTools.correctionConfident(lw, rankedFor(w), known, st);
     }
     String autocorrectFor(String w) {
         if (!flag("patch_autocorrect", true) || sensitiveField() || w == null) return null;
@@ -1283,7 +1276,7 @@ public class SleekImeService extends InputMethodService {
         }
         java.util.Collections.sort(hits, (a, b) ->
                 Integer.parseInt(b[1]) - Integer.parseInt(a[1]));
-        for (String[] h : hits) { out.add(h[0]); if (out.size() >= 3) break; }
+        for (String[] h : hits) { if(suspectLearned(h[0]))continue; out.add(h[0]); if (out.size() >= 3) break; }
         return out;
     }
     String applyCase(String corrected, String originalTyped, boolean wasShift) {
@@ -1297,14 +1290,46 @@ public class SleekImeService extends InputMethodService {
     boolean autocorrectCommit(String ending, boolean wasShift) {
         String w = currentWord;
         if (w.isEmpty() || sensitiveField()) return false;
-        String fixed = autocorrectFor(w);
+        // Toggle: no correcting on space (punctuation still corrects).
+        // Word still gets learned/predicted, just never replaced.
+        boolean correctHere = TypingTools.shouldCorrectOnEnding(ending,
+                flag("patch_correct_on_space", true));
+        // Auto-protect: spelled out deliberately (edited inside the word,
+        // or undid a fix and spaced it again) = keep exactly as typed.
+        boolean spelledOut = flag("patch_auto_protect", true)
+                && TypingTools.deliberateSpelling(w, wordEdits, w.equals(suppressWord))
+                && !EXPAND.containsKey(w) && !w.equals("ur");
+        // Email token in the field: never correct its pieces ("com"
+        // must not become "come"); learn the full address on ending.
+        String emailFrag = emailFragmentFromField();
+        if (emailFrag.contains("@")) {
+            if ((ending.equals(" ") || ending.equals(",") || ending.equals(";"))
+                    && TypingTools.isEmail(emailFrag)) learnEmail(emailFrag);
+            wordEdits = 0;
+            return false;
+        }
+        // Capitalized name mid-sentence, checked in the field BEFORE
+        // any correction decision (currentWord is lowercased, so the
+        // old after-the-fact check could still mangle Cali -> call).
+        String typedInField = "";
+        try {
+            InputConnection cc = ic();
+            CharSequence bb = cc != null ? cc.getTextBeforeCursor(w.length(), 0) : null;
+            if (bb != null && bb.length() == w.length()) typedInField = bb.toString();
+        } catch (Exception ignored) {}
+        boolean nameProtected = flag("patch_auto_protect", true)
+                && TypingTools.isCapitalizedName(typedInField, sentenceStart,
+                        DICT_SET.contains(w));
+        String fixed = (correctHere && !spelledOut && !nameProtected)
+                ? autocorrectFor(w) : null;
+        if (spelledOut || nameProtected) protectWord(w);
         InputConnection c = ic(); if (c == null) return false;
         String prevBefore = prevWord;
         if (fixed == null) {
             learnWord(w);
             recordBigram(prevBefore, w);
             if (w.equals(suppressWord)) suppressWord = null;
-            prevWord = w;
+            prevWord = w; wordEdits=0;
             return false;
         }
         String typed = w;
@@ -1328,7 +1353,7 @@ public class SleekImeService extends InputMethodService {
         String[] outParts = out.toLowerCase().split(" ");
         recordBigram(prevBefore, outParts[0]);
         prevWord = outParts[outParts.length - 1];
-        currentWord = "";
+        currentWord = ""; wordEdits=0;
         suppressWord = null;
         sentenceStart = ending.equals(".") || ending.equals("!") || ending.equals("?");
         if (flag("patch_autocap", true) && (ending.equals(".") || ending.equals("!") || ending.equals("?"))) shift = true;
@@ -1443,7 +1468,10 @@ public class SleekImeService extends InputMethodService {
         // re-parsed the user dictionary and re-ran edit distance every time.
         String udRaw = Prefs.sp(this).getString("userDict", "");
         String bgRaw = Prefs.sp(this).getString("bigrams", "");
-        String stamp = currentWord + "|" + prevWord + "|" + sentenceStart + "|"
+        String emailFrag = sensitiveField() ? "" : emailFragmentFromField();
+        String stamp = currentWord + "|" + currentWordTyped + "|" + emailFrag + "|" + prevWord + "|" + sentenceStart + "|"
+                + Prefs.sp(this).getString("savedEmails", "").hashCode() + "|"
+                + flag("patch_learn_emails", true) + "|"
                 + (quickPasteValid() ? quickPasteText.hashCode() : 0) + "|"
                 + sensitiveField() + "|" + incognito() + "|"
                 + (udRaw == null ? 0 : udRaw.hashCode()) + "|"
@@ -1452,7 +1480,8 @@ public class SleekImeService extends InputMethodService {
                 + "|" + flag("patch_autocorrect", true) + "|" + flag("patch_typed_word", true)
                 + "|" + flag("patch_expand", true) + "|" + flag("patch_grammar", true)
                 + "|" + flag("patch_calculator", true) + "|" + flag("patch_emoji_predict", true)
-                + "|" + flag("patch_per_app", true) + "|" + flag("patch_quick_paste", true);
+                + "|" + flag("patch_per_app", true) + "|" + flag("patch_quick_paste", true)
+                + "|" + flag("patch_correct_on_space", true) + "|" + flag("patch_auto_protect", true);
         if (suggCache != null && stamp.equals(suggCacheStamp)) return suggCache;
         List<String> out = computeSuggestions();
         if (Prefs.b(this, "dev_typing_debug", false)) {
@@ -1541,12 +1570,24 @@ public class SleekImeService extends InputMethodService {
             }
             return TypingTools.dedupe(out,suggCount());
         }
+        // Saved emails: typing a prefix or the @ offers the full
+        // address in the strip; tap inserts it whole.
+        String emailFrag = emailFragmentFromField();
+        if (!suggOff && emailFrag.contains("@")) {
+            java.util.List<String> emails = emailSuggestions(emailFrag);
+            if (!emails.isEmpty()) return TypingTools.dedupe(emails, suggCount());
+            return out;
+        }
         if (suggOff) return out;
         if (flag("patch_emoji_predict", true)) {
             String em = EMOJI_WORDS.get(currentWord);
             if (em != null) out.add(em);
         }
-        List<String> cands = flag("patch_autocorrect", true)
+        boolean nameTyped = flag("patch_auto_protect", true)
+                && currentWordTyped.length() == currentWord.length()
+                && TypingTools.isCapitalizedName(currentWordTyped, sentenceStart,
+                        DICT_SET.contains(currentWord));
+        List<String> cands = flag("patch_autocorrect", true) && !nameTyped
                 ? correctionCandidates(currentWord) : new ArrayList<>();
         String fix = correctionIsConfident(currentWord, cands) && !cands.isEmpty()
                 ? cands.get(0) : null;
@@ -1574,6 +1615,14 @@ public class SleekImeService extends InputMethodService {
         for (String cand : cands) {
             if (out.size() >= suggCount()) break;
             if (!cand.equals(fix) && !out.contains(cand)) out.add(cand);
+        }
+        // Typing an email's prefix (3+ letters) puts the saved
+        // address first, normal suggestions fill the rest.
+        if (!suggOff && emailFrag.length() >= 3) {
+            java.util.List<String> merged = new ArrayList<>();
+            merged.addAll(emailSuggestions(emailFrag));
+            merged.addAll(out);
+            return TypingTools.dedupe(merged, suggCount());
         }
         return TypingTools.dedupe(out,suggCount());
     }
@@ -1617,6 +1666,23 @@ public class SleekImeService extends InputMethodService {
             if (view != null) view.invalidate();
             return;
         }
+        if (TypingTools.isEmail(w)) {
+            String frag = emailFragmentFromField();
+            try {
+                CharSequence b = frag.isEmpty() ? null
+                    : c.getTextBeforeCursor(frag.length(), 0);
+                if (b != null && b.toString().equalsIgnoreCase(frag))
+                    c.deleteSurroundingText(frag.length(), 0);
+                else if (currentWord.length() > 0)
+                    c.deleteSurroundingText(currentWord.length(), 0);
+            } catch (Exception ignored) {}
+            c.commitText(w + " ", 1);
+            learnEmail(w);
+            currentWord = ""; currentWordTyped = ""; wordEdits = 0;
+            sentenceStart = false;
+            if (view != null) view.invalidate();
+            return;
+        }
         if (w.contains("Incognito") || w.contains("double word") || w.contains("autofill")) return;
         String prevBefore = prevWord;
         if (w.startsWith("\uFF0B")) { // typed word: add to your dictionary, keep as typed
@@ -1653,7 +1719,7 @@ public class SleekImeService extends InputMethodService {
         recordBigram(prevBefore, pw[0]);
         if (pw.length > 1) recordBigram(pw[0], pw[1]);
         prevWord = pw[pw.length - 1];
-        currentWord = "";
+        currentWord = ""; wordEdits=0;
         sentenceStart = false;
         if (shift && !caps) shift = false;
         if (view != null) view.invalidate();
@@ -1840,7 +1906,7 @@ public class SleekImeService extends InputMethodService {
         int[] cfgPalette = Prefs.ANIM_PALETTES[0];
         int cfgRainbow = 0;
         void snapshotAnimConfig(int[] col) {
-            cfgStyle = Math.max(0, Math.min(18, Prefs.i(getContext(), "animStyle", 0)));
+            cfgStyle = Math.max(0, Math.min(22, Prefs.i(getContext(), "animStyle", 0)));
             cfgAnimOn = flag("patch_key_anim", true) && cfgStyle != 12;
             cfgAnimToolbar = flag("patch_anim_toolbar", true);
             cfgAnimRelease = flag("patch_anim_release", true);
@@ -1857,7 +1923,7 @@ public class SleekImeService extends InputMethodService {
         int animStyle() { return cfgStyle; }
         int animStep = 0;
         long animDuration() {
-            return AppearanceTools.animDurationMs(Prefs.i(getContext(), "animSpeed", 100));
+            return AppearanceTools.animDurationMs(Prefs.i(getContext(), "animSpeed", 150));
         }
         Anim animFor(Key k) {
             for (Anim a : anims) if (a.id.equals(k.id)) return a;
@@ -1879,7 +1945,7 @@ public class SleekImeService extends InputMethodService {
             return false;
         }
         int animColor(Key k, Anim a, int[] col) {
-            if (cfgStyle == 14 || cfgStyle == 16)
+            if (cfgStyle == 14 || cfgStyle == 16 || cfgStyle >= 19)
                 return a != null && a.stepColor != 0 ? a.stepColor : col[5];
             if (cfgStyle == 15)
                 return AppearanceTools.hsv(Math.floorMod(
@@ -2004,7 +2070,56 @@ public class SleekImeService extends InputMethodService {
             };
             handler.postDelayed(pressedWatchdog, 500);
         }
+        // ---- animated spacebar preset ticker ----
+        // One slow frame cycle, partial invalidate of the spacebar
+        // rect only, stopped on hide/detach (cancelTransientState).
+        long spaceAnimStart = 0;
+        final Runnable spaceTicker = new Runnable() {
+            public void run() {
+                if (!spacePresetAnimated() || !isShown()) return;
+                for (List<Key> row : rows) for (Key k : row)
+                    if (k.id.equals("space") && k.rect.width() > 0) {
+                        android.graphics.Rect dirty = new android.graphics.Rect(
+                            (int) k.rect.left, (int) k.rect.top,
+                            (int) k.rect.right, (int) k.rect.bottom);
+                        invalidate(dirty);
+                    }
+                handler.postDelayed(this, AppearanceTools
+                    .spacePresetIntervalMs(spacePreset()));
+            }
+        };
+        int spacePreset() {
+            return AppearanceTools.clampSpacePreset(
+                Prefs.i(getContext(), "spacePreset", 0));
+        }
+        boolean spacePresetAnimated() {
+            return flag("patch_space_logo", true)
+                && Prefs.i(getContext(), "spaceMode", 0) == 5
+                && flag("patch_space_anim", true);
+        }
+        void startSpaceTicker() {
+            handler.removeCallbacks(spaceTicker);
+            if (!spacePresetAnimated()) return;
+            if (spaceAnimStart == 0)
+                spaceAnimStart = android.os.SystemClock.uptimeMillis();
+            handler.postDelayed(spaceTicker, AppearanceTools
+                .spacePresetIntervalMs(spacePreset()));
+        }
+        void stopSpaceTicker() {
+            handler.removeCallbacks(spaceTicker);
+            spaceAnimStart = 0;
+        }
+        String spaceDisplayLabel() {
+            if (Prefs.i(getContext(), "spaceMode", 0) != 5)
+                return Prefs.spaceLabel(getContext());
+            boolean animated = spacePresetAnimated();
+            long elapsed = animated && spaceAnimStart > 0
+                ? android.os.SystemClock.uptimeMillis() - spaceAnimStart : 0;
+            return AppearanceTools.spacePresetFrame(
+                spacePreset(), elapsed, animated);
+        }
         void cancelTransientState() {
+            stopSpaceTicker();
             cancelTimers();
             pressed = null; downKey = null;
             gliding = false; glidePath = ""; glidePts.clear();
@@ -2012,6 +2127,10 @@ public class SleekImeService extends InputMethodService {
             anims.clear(); animRunning = false; previewNear = true;
             handler.removeCallbacksAndMessages(null);
             invalidate();
+        }
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            startSpaceTicker();
         }
         @Override protected void onDetachedFromWindow() {
             cancelTransientState();
@@ -2026,6 +2145,101 @@ public class SleekImeService extends InputMethodService {
             return n1 * (t -= 2.625f / d1) * t + 0.984375f;
         }
         float downX, downY, lastX;
+        // Freeform drag-resize (widget style): hub > resize enters a
+        // mode with top/side/corner handles. Dragging scales the
+        // keyboard live; corner drag scales height+width+text
+        // together. Tap ✓ (or resize again) to leave.
+        boolean resizeMode = false;
+        int resizeHandle = -1; // 0 top, 1 left, 2 right, 3 corner
+        float rzStartX, rzStartY;
+        int rzStartH, rzStartW, rzStartText;
+        float rzKbLeft, rzKbRight;
+        void enterResize() {
+            resizeMode = true; resizeHandle = -1; mode = MODE_ALPHA;
+            clearPressedState(); build(); requestLayout(); invalidate();
+            toast("drag top / sides / corner to resize — tap ✓ when done");
+        }
+        void exitResize() {
+            resizeMode = false; resizeHandle = -1;
+            refresh();
+        }
+        boolean resizeTouch(MotionEvent e) {
+            float x = e.getX(), y = e.getY();
+            float W = getWidth(), H = getHeight();
+            float grip = dp(30);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    // ✓ done button, top-right
+                    if (x > W - dp(64) && y < dp(52)) { exitResize(); return true; }
+                    float midX = (rzKbLeft + rzKbRight) / 2;
+                    if (Math.abs(x - rzKbRight) < grip && y > H - dp(90))
+                        resizeHandle = 3;
+                    else if (y < grip) resizeHandle = 0;
+                    else if (Math.abs(x - rzKbLeft) < grip) resizeHandle = 1;
+                    else if (Math.abs(x - rzKbRight) < grip) resizeHandle = 2;
+                    else resizeHandle = 0; // anywhere: height drag
+                    rzStartX = x; rzStartY = y;
+                    rzStartH = Prefs.i(getContext(), "height", 86);
+                    rzStartW = Prefs.i(getContext(), "kbWidthPct", 100);
+                    rzStartText = Prefs.i(getContext(), "keyText", 94);
+                    buzz(); invalidate(); return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if (resizeHandle < 0) return true;
+                    int mode2 = resizeHandle == 0 ? 0
+                            : resizeHandle == 3 ? 2 : 1;
+                    float dx = x - rzStartX;
+                    if (resizeHandle == 1) dx = -dx; // left side outward
+                    int[] r = AppearanceTools.dragResize(mode2,
+                            rzStartH, rzStartW, rzStartText,
+                            dx, y - rzStartY, W, H);
+                    Prefs.sp(getContext()).edit()
+                            .putInt("height", r[0])
+                            .putInt("kbWidthPct", r[1])
+                            .putInt("keyText", r[2])
+                            .putBoolean("patch_custom_height", true)
+                            .apply();
+                    requestLayout(); invalidate(); return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    resizeHandle = -1; buzz(); invalidate(); return true;
+                default: return true;
+            }
+        }
+        void drawResizeOverlay(Canvas canvas, int[] col, float kbLeft,
+                               float kbRight, float W, float H) {
+            rzKbLeft = kbLeft; rzKbRight = kbRight;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.5f));
+            p.setColor(col[5]); p.setAlpha(230);
+            scratch.set(kbLeft + dp(3), dp(3), kbRight - dp(3), H - dp(3));
+            canvas.drawRoundRect(scratch, dp(16), dp(16), p);
+            p.setStyle(Paint.Style.FILL);
+            // handles: top-center, mid-left, mid-right, corner
+            float[][] hs = {{(kbLeft + kbRight) / 2, dp(8)},
+                    {kbLeft + dp(6), H / 2}, {kbRight - dp(6), H / 2},
+                    {kbRight - dp(10), H - dp(34)}};
+            for (float[] hpt : hs) {
+                p.setColor(col[5]); p.setAlpha(255);
+                canvas.drawCircle(hpt[0], hpt[1], dp(11), p);
+                p.setColor(0xFFFFFFFF);
+                canvas.drawCircle(hpt[0], hpt[1], dp(4), p);
+            }
+            // dimension label + done
+            p.setColor(col[2]); p.setAlpha(235);
+            scratch.set(W / 2 - dp(96), dp(12), W / 2 + dp(96), dp(46));
+            canvas.drawRoundRect(scratch, dp(17), dp(17), p);
+            p.setColor(col[3]); p.setAlpha(255);
+            p.setTextSize(dp(14)); p.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(Prefs.i(getContext(), "kbWidthPct", 100)
+                    + "% wide  •  " + Prefs.i(getContext(), "height", 86)
+                    + "% tall", W / 2, dp(34), p);
+            p.setColor(col[5]);
+            canvas.drawCircle(W - dp(30), dp(28), dp(20), p);
+            p.setColor(0xFFFFFFFF); p.setTextSize(dp(18));
+            canvas.drawText("✓", W - dp(30), dp(35), p);
+            p.setAlpha(255);
+        }
         long downTime, lastShiftTap = 0;
         boolean longFired = false, gliding = false;
         String glidePath = "";
@@ -2062,7 +2276,7 @@ public class SleekImeService extends InputMethodService {
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
             int w = MeasureSpec.getSize(wSpec);
-            float base = (Prefs.numberRow(getContext()) && (mode == MODE_ALPHA || mode == MODE_HUB) ? 300 : 262) + (mode==MODE_ALPHA&&flag("patch_second_toolbar",false)?38:0)+(mode==MODE_ALPHA&&flag("patch_full_row",false)?38:0)+(mode==MODE_EMOJI&&flag("patch_favemoji",true)?38:0); if(flag("patch_accessibility",false))base*=1.12f;
+            float base = (Prefs.numberRow(getContext()) && (mode == MODE_ALPHA || mode == MODE_HUB) ? 300 : 262) + (mode==MODE_ALPHA&&flag("patch_second_toolbar",false)?38:0)+(mode==MODE_ALPHA&&flag("patch_full_row",false)?38:0)+(mode==MODE_EMOJI&&flag("patch_favemoji",true)?38:0)+(mode==MODE_SYM2&&flag("patch_custom_symbols",true)?38:0); if(flag("patch_accessibility",false))base*=1.12f;
             float hpct = flag("patch_custom_height",true) ? Prefs.heightPct(getContext()) : 86;
             boolean landscape = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
             if (landscape && flag("patch_land_height",true)) hpct = Prefs.i(getContext(), "landHeight", 70);
@@ -2085,6 +2299,7 @@ public class SleekImeService extends InputMethodService {
 
         void build() {
             layoutSig = ""; // new key objects need fresh bounds
+            startSpaceTicker();
             rows = new ArrayList<>();
             toolbar = new ArrayList<>();
             toolbar2 = new ArrayList<>();
@@ -2201,7 +2416,9 @@ public class SleekImeService extends InputMethodService {
                 rows.add(r3);
                 rows.add(bottomRow("?123", "sym"));
             } else if (mode == MODE_SYM) {
-                if(flag("patch_custom_symbols",true))rows.add(row("★♥♪→←↑↓",null));
+                // Gboard-clean ?123: four rows, same height as letters.
+                // The custom ★♥♪ arrow strip used to sit on top here as a
+                // fifth squashed row; it lives in the =\< page now.
                 rows.add(row("1234567890", null));
                 rows.add(row("@#$%&-+()/", null));
                 List<Key> r3 = new ArrayList<>();
@@ -2211,6 +2428,10 @@ public class SleekImeService extends InputMethodService {
                 rows.add(r3);
                 rows.add(bottomRow("ABC", "abc"));
             } else if (mode == MODE_SYM2) {
+                // Tucked away clean: custom symbols get one uniform
+                // 10-key row here (same key width as the number row),
+                // only on the second symbols page.
+                if(flag("patch_custom_symbols",true))rows.add(row("★♥♪→←↑↓●○◆",null));
                 rows.add(row("~`|•√π÷×¶", null));
                 rows.add(row("£¢€°^={}[]", null));
                 List<Key> r3 = new ArrayList<>();
@@ -2686,13 +2907,14 @@ public class SleekImeService extends InputMethodService {
                     "hubtoggle:" + key, 1f);
         }
         void hubSettingsRows() {
-            int anim = Math.max(0, Math.min(18,
+            int anim = Math.max(0, Math.min(22,
                     Prefs.i(getContext(), "animStyle", 0)));
             String[] animNames = {"Phantom Pop", "Ripple", "Glow Bloom",
                 "Squish", "Lift", "Bounce", "Slide", "Fade", "Grow",
                 "Rainbow Wave", "Neon Pulse", "Minimal", "Off",
                 "Color Splash", "Gradient Wash", "Per-Key Hue",
-                "Palette Cycle", "Underglow Bloom", "Sparkle Burst"};
+                "Palette Cycle", "Underglow Bloom", "Sparkle Burst",
+                "3D Press", "3D Neon Depth", "3D Jelly", "3D Prism"};
             rows.add(hubRow(
                     hubToggle("autocorrect", "patch_autocorrect", true),
                     hubToggle("prediction", "patch_prediction", true)));
@@ -2744,6 +2966,7 @@ public class SleekImeService extends InputMethodService {
                     return Character.toUpperCase(w.charAt(0)) + w.substring(1);
                 return w;
             }
+            if (k.id.equals("space")) return spaceDisplayLabel();
             if (mode == MODE_ALPHA && k.id.startsWith("char:") && k.label.length() == 1
                     && Character.isLetter(k.label.charAt(0))) {
                 return (shift || caps || flag("patch_upper_labels", false))
@@ -2761,6 +2984,7 @@ public class SleekImeService extends InputMethodService {
             boolean devStats = Prefs.b(getContext(), "dev_frame_stats", false);
             boolean devSafe = Prefs.b(getContext(), "dev_safe_mode", false);
             if (devSafe) cfgAnimOn = false;
+            p.setTypeface(Prefs.typeface(getContext(), false));
             canvas.drawColor(col[0]);
             float gap = dp(Prefs.gap(getContext()));
             float corner = dp(flag("patch_key_shape",true)?Prefs.corner(getContext()):4);
@@ -2781,6 +3005,14 @@ public class SleekImeService extends InputMethodService {
                 float fw = Math.max(60, Math.min(100, Prefs.i(getContext(), "floatWidth", 88))) / 100f;
                 float usedW = (kbRight - kbLeft) * fw, midW = (kbLeft + kbRight) / 2;
                 kbLeft = midW - usedW / 2; kbRight = midW + usedW / 2;
+            }
+            {
+                float kw = Math.max(55, Math.min(100,
+                        Prefs.i(getContext(), "kbWidthPct", 100))) / 100f;
+                if (kw < 1f) {
+                    float usedW = (kbRight - kbLeft) * kw, midW = (kbLeft + kbRight) / 2;
+                    kbLeft = midW - usedW / 2; kbRight = midW + usedW / 2;
+                }
             }
             if (W > H) {
                 float lw = Math.max(60, Math.min(100, Prefs.i(getContext(), "landWidth", 100))) / 100f;
@@ -2868,6 +3100,7 @@ public class SleekImeService extends InputMethodService {
                 canvas.drawText(glidePath, W / 2, dp(16), p);
                 p.setAlpha(255);
             }
+            if (resizeMode) drawResizeOverlay(canvas, col, kbLeft, kbRight, W, H);
             if (!devSafe) drawDevOverlays(canvas, col);
             if (devStats) {
                 float ms = (System.nanoTime() - frameStart) / 1000000f;
@@ -2986,6 +3219,20 @@ public class SleekImeService extends InputMethodService {
                         float sc = 1f + 0.14f * intensity * e;
                         r.inset(-r.width() * (sc - 1) / 2, -r.height() * (sc - 1) / 2); break; }
                     case 17: r.offset(0, -dp(1.5f) * intensity * e); break;
+                    case 19: case 20: // 3D press: cap sinks into its base
+                        r.offset(0, dp(3.2f) * intensity * e);
+                        r.inset(r.width() * 0.012f * e, r.height() * 0.02f * e);
+                        break;
+                    case 21: { // 3D jelly: squash + wobble
+                        float wob = (float) Math.sin(prog * Math.PI * 3)
+                                * (1f - prog) * 0.05f * intensity;
+                        r.inset(-r.width() * (0.05f * e + wob),
+                                r.height() * (0.10f * e - wob));
+                        r.offset(0, dp(2.5f) * intensity * e); break; }
+                    case 22: // 3D prism: cap lifts, colored sides show
+                        r.offset(0, -dp(4.5f) * intensity * e);
+                        r.inset(-r.width() * 0.02f * e, -r.height() * 0.03f * e);
+                        break;
                     default: break;
                 }
             }
@@ -3007,9 +3254,66 @@ public class SleekImeService extends InputMethodService {
                 }
                 canvas.restore();
             }
+            // Colored 3D base: extruded side walls + floor shadow
+            // under the cap. Idle depth shows when patch_3d_keys is
+            // on; 3D presets always extrude, deeper while pressed.
+            boolean threeD = style >= 19
+                    || flag("patch_3d_keys", false);
+            if (threeD && !isToolbar) {
+                float depth = dp(3) + (prog > 0f
+                        ? dp(style == 22 ? 6 : 4.5f) * intensity * e : 0f);
+                int sideA = AppearanceTools.blendOver(accent, col[1],
+                        prog > 0f ? 190 : 110);
+                int sideB = AppearanceTools.shade(sideA, -0.45f);
+                // floor shadow
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFF000000);
+                p.setAlpha((int) (70 + 90 * e));
+                scratch2.set(k.rect.left, k.rect.top + depth,
+                        k.rect.right, k.rect.bottom + depth);
+                canvas.drawRoundRect(scratch2, corner, corner, p);
+                // side walls: bottom + right faces of the extrusion
+                scratchPath.reset();
+                scratchPath.moveTo(r.left + corner, r.bottom);
+                scratchPath.lineTo(r.right - corner, r.bottom);
+                scratchPath.lineTo(k.rect.right - corner, k.rect.bottom + depth);
+                scratchPath.lineTo(k.rect.left + corner, k.rect.bottom + depth);
+                scratchPath.close();
+                p.setColor(sideB); p.setAlpha(255);
+                canvas.drawPath(scratchPath, p);
+                scratchPath.reset();
+                scratchPath.moveTo(r.right, r.top + corner);
+                scratchPath.lineTo(r.right, r.bottom - corner);
+                scratchPath.lineTo(k.rect.right, k.rect.bottom + depth - corner);
+                scratchPath.lineTo(k.rect.right, k.rect.top + depth + corner);
+                scratchPath.close();
+                p.setColor(sideA);
+                canvas.drawPath(scratchPath, p);
+                if (style == 20 && prog > 0f) { // neon edge light
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1.6f));
+                    p.setColor(accent);
+                    p.setAlpha((int) (220 * e));
+                    scratch2.set(k.rect.left, k.rect.top + depth,
+                            k.rect.right, k.rect.bottom + depth);
+                    canvas.drawRoundRect(scratch2, corner, corner, p);
+                    p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+                }
+            }
             // Single keycap fill. Frosted alpha from the theme is
             // preserved (it used to be stomped back to opaque here).
-            int baseFill = isPressed ? col[2] : (isToolbar ? col[0] : col[1]);
+            // Gboard key style: letter/number/symbol keys wear the key
+            // color, function keys (shift, delete, ?123, ABC, =\\<,
+            // emoji, globe) sit flat and darker against the panel,
+            // enter keeps the accent tint. Toolbar stays flat.
+            boolean isFunctionKey = !isToolbar && (k.id.equals("shift")
+                    || k.id.equals("del") || k.id.equals("sym")
+                    || k.id.equals("abc") || k.id.equals("sym2")
+                    || k.id.equals("emoji") || k.id.equals("globe"));
+            int baseFill = isPressed ? col[2] : (isToolbar ? col[0]
+                    : isFunctionKey
+                        ? AppearanceTools.blendOver(col[1], col[0], 70)
+                        : col[1]);
             int fill = baseFill;
             int fillAlpha = AppearanceTools.alphaOf(baseFill);
             if (isAccentKey && !isPressed && prog == 0f) {
@@ -3025,6 +3329,11 @@ public class SleekImeService extends InputMethodService {
                             (int) ((style == 18 ? 120 : 215) * e
                                     * Math.min(1f, intensity)));
                     fillAlpha = 255;
+                } else if (style >= 19) {
+                    fill = AppearanceTools.blendOver(accent, col[1],
+                            (int) ((style == 20 ? 200 : 150) * e
+                                    * Math.min(1f, intensity)));
+                    fillAlpha = 255;
                 } else if (style == 17) {
                     fill = AppearanceTools.blendOver(accent, col[1],
                             (int) (110 * e)); fillAlpha = 255;
@@ -3032,12 +3341,18 @@ public class SleekImeService extends InputMethodService {
                     fillAlpha = Math.min(fillAlpha, (int) (120 + 135 * e));
                 }
             }
+            float keyCorner = k.id.equals("space")
+                    ? Math.min(r.height() / 2f, dp(20)) : corner;
             p.setStyle(Paint.Style.FILL); p.setShader(null);
             if (isToolbar && k.id.startsWith("sugg:")) {
-                p.setColor(accent);
-                p.setAlpha(k.id.equals("sugg:0") ? 64 : 34);
-                canvas.drawRoundRect(r, dp(18), dp(18), p);
-                p.setAlpha(255);
+                // Flat Gboard suggestion strip: text only, hairline
+                // divider between slots, no tinted pills.
+                if (!k.id.equals("sugg:0")) {
+                    p.setColor(col[4]); p.setAlpha(70);
+                    canvas.drawRect(r.left, r.top + dp(9),
+                            r.left + dp(1), r.bottom - dp(9), p);
+                    p.setAlpha(255);
+                }
                 drawKeyLabel(canvas, k, r, col, isAccentKey, prog, col[3]);
                 return;
             }
@@ -3057,13 +3372,25 @@ public class SleekImeService extends InputMethodService {
                 gradCache.setLocalMatrix(gradMatrix);
                 p.setShader(gradCache);
                 p.setAlpha((int) (230 * e));
-                canvas.drawRoundRect(r, corner, corner, p);
+                canvas.drawRoundRect(r, keyCorner, keyCorner, p);
                 p.setShader(null); p.setAlpha(255);
                 fill = AppearanceTools.blendOver(accent, col[1], 160);
             } else {
                 p.setColor(fill); p.setAlpha(fillAlpha);
-                canvas.drawRoundRect(r, corner, corner, p);
+                canvas.drawRoundRect(r, keyCorner, keyCorner, p);
                 p.setAlpha(255);
+            }
+            if (threeD && !isToolbar) { // glossy top face highlight
+                canvas.save();
+                scratchPath.reset();
+                scratchPath.addRoundRect(r, corner, corner, Path.Direction.CW);
+                canvas.clipPath(scratchPath);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFFFFF);
+                p.setAlpha((int) (26 + 40 * e));
+                scratch2.set(r.left, r.top, r.right,
+                        r.top + r.height() * 0.42f);
+                canvas.drawRect(scratch2, p);
+                p.setAlpha(255); canvas.restore();
             }
             // Ripple / glow ring, clipped inside the keycap.
             if (prog > 0f && (style == 1 || style == 2)) {
@@ -3114,7 +3441,7 @@ public class SleekImeService extends InputMethodService {
                 p.setAlpha((int) Math.min(255, 90 + 120 * Math.min(1f, halo)));
                 canvas.drawRoundRect(r, corner, corner, p);
                 p.setAlpha(255); p.setStyle(Paint.Style.FILL);
-            } else if (!isToolbar && flag("patch_borders", true)) {
+            } else if (!isToolbar && flag("patch_borders", false)) {
                 // Border tint follows theme luminance so light themes do
                 // not get an invisible white-on-white edge.
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(Math.max(0,Math.min(4,Prefs.i(getContext(),"borderWidth",1))) * 0.7f));
@@ -3147,6 +3474,13 @@ public class SleekImeService extends InputMethodService {
                     * Math.max(50, Math.min(200, Prefs.i(getContext(), "spaceSize", 100))) / 100f;
             if (prog > 0f && (cfgStyle == 0 || cfgStyle == 5 || cfgStyle == 8))
                 size *= 1f + 0.10f * easeOut(prog);
+            boolean spaceMono = k.id.equals("space")
+                && Prefs.i(getContext(), "spaceMode", 0) == 5
+                && AppearanceTools.spacePresetAscii(spacePreset());
+            if (spaceMono) {
+                p.setTypeface(android.graphics.Typeface.MONOSPACE);
+                size = Math.min(size, dp(13));
+            }
             p.setTextSize(size);
             float maxW = r.width() - dp(k.id.startsWith("paste:")
                     || k.id.equals("hubpaste") || k.id.equals("hubsnipuse") ? 20 : 10);
@@ -3178,6 +3512,7 @@ public class SleekImeService extends InputMethodService {
                     || k.id.equals("hubsnipuse") ? r.left + dp(12) : r.centerX();
             float ty = r.centerY() - (fm.ascent + fm.descent) / 2;
             canvas.drawText(label, tx, ty, p);
+            if (spaceMono) p.setTypeface(Prefs.typeface(getContext(), false));
             p.setAlpha(255);
             if (k.id.equals("space") && flag("patch_space_logo", true)
                     && Prefs.i(getContext(), "spaceMode", 0) == 0) {
@@ -3223,13 +3558,13 @@ public class SleekImeService extends InputMethodService {
             if(k==null)return;
             pendingTaps.add(new Object[]{k,downAt});
             // Flush in down-time order; wait briefly for an earlier
-            // finger still down, max 80ms, so rollover never inverts.
+            // finger still down, max 45ms, so rollover never inverts.
             long earliest=Long.MAX_VALUE;
             for(long t:pointerDownAt.values())earliest=Math.min(earliest,t);
             if(pointerDownAt.isEmpty()||earliest>=downAt){flushTaps();return;}
             if(flushPending!=null)handler.removeCallbacks(flushPending);
             flushPending=()->flushTaps();
-            handler.postDelayed(flushPending,80);
+            handler.postDelayed(flushPending,45);
         }
         void flushTaps(){
             if(flushPending!=null)handler.removeCallbacks(flushPending);
@@ -3240,6 +3575,7 @@ public class SleekImeService extends InputMethodService {
             invalidate();
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (resizeMode) return resizeTouch(e);
             float x = e.getX(), y = e.getY();
             lastTouchAt = System.currentTimeMillis();
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
@@ -3499,8 +3835,8 @@ public class SleekImeService extends InputMethodService {
             repeatStartAt = android.os.SystemClock.uptimeMillis();
             repeatCarry = 0;
             repeatLastBuzz = 0;
-            final long initialDelay = Math.max(300,
-                    Prefs.i(getContext(), "longDelay", 380));
+            final long initialDelay = Math.max(240,
+                    Prefs.i(getContext(), "longDelay", 300));
             repeatNextAt = repeatStartAt + initialDelay;
             repeatDel = new Runnable() {
                 public void run() {
@@ -3557,7 +3893,7 @@ public class SleekImeService extends InputMethodService {
                             if (w.matches("[a-z']+")) {
                                 longFired = true;
                                 java.util.Map<String,Integer> ud = userDict();
-                                if (ud.containsKey(w) && ud.get(w) >= 90) removeFromDictionary(w);
+                                if (ud.containsKey(w)) removeFromDictionary(w);
                                 else addToDictionary(w);
                                 buzz();
                             }
@@ -3584,7 +3920,7 @@ public class SleekImeService extends InputMethodService {
                     build(); invalidate();
                 }
             };
-            handler.postDelayed(longPress, Prefs.i(getContext(),"longDelay",380));
+            handler.postDelayed(longPress, Prefs.i(getContext(),"longDelay",300));
         }
         void cancelTimers() {
             cancelRepeat();
@@ -3833,14 +4169,7 @@ public class SleekImeService extends InputMethodService {
                 toast(v ? "floating on" : "floating off");
                 build(); invalidate(); return;
             }
-            if (id.equals("hubresize")) {
-                int h = Prefs.i(getContext(), "height", 86);
-                int next = h < 95 ? 100 : h < 110 ? 118 : 86;
-                Prefs.sp(getContext()).edit().putInt("height", next)
-                        .putBoolean("patch_custom_height", true).apply();
-                toast("keyboard height " + next + "%");
-                refresh(); return;
-            }
+            if (id.equals("hubresize")) { enterResize(); return; }
             if (id.equals("hubthemes")) { openAppTab("Themes"); return; }
             if (id.equals("hubanimations")) { openAppTab("Settings"); return; }
             if (id.equals("hubroot")) {
@@ -3870,8 +4199,8 @@ public class SleekImeService extends InputMethodService {
                 build(); invalidate(); return;
             }
             if (id.equals("hubanim")) {
-                int next = (Math.max(0, Math.min(18,
-                        Prefs.i(getContext(), "animStyle", 0))) + 1) % 19;
+                int next = (Math.max(0, Math.min(22,
+                        Prefs.i(getContext(), "animStyle", 0))) + 1) % 23;
                 Prefs.sp(getContext()).edit().putInt("animStyle", next)
                         .putBoolean("patch_key_anim", next != 12).apply();
                 build(); invalidate(); return;

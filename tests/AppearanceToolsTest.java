@@ -136,6 +136,60 @@ public class AppearanceToolsTest {
         ok(Integer.valueOf(3).equals(prefs.get("theme")),
                 "position reset keeps theme");
 
+
+        // --- Monet palette derivation ---
+        int[] mp = AppearanceTools.monetPalette(0xFFB388FF, 0xFFCE93D8,
+                0xFFFF8FBF, 0xFF2A2438, 0xFF8A8296);
+        ok(mp.length == 6, "monet palette has 6 colors");
+        ok(AppearanceTools.luminance(mp[0]) < 0.05, "monet bg is dark glass");
+        ok(AppearanceTools.contrast(mp[3], mp[1]) >= 4.5, "monet text readable on keys");
+        ok(AppearanceTools.contrast(mp[5], mp[1]) >= 2.0, "monet accent visible on keys");
+        int[] mp0 = AppearanceTools.monetPalette(0, 0, 0, 0, 0);
+        ok(mp0[5] != 0 && AppearanceTools.contrast(mp0[3], mp0[1]) >= 4.5,
+                "monet partial palette falls back readable");
+        int[] mpBlue = AppearanceTools.monetPalette(0xFF448AFF, 0, 0, 0, 0);
+        ok(mpBlue[5] != mp[5], "monet accent follows wallpaper hue");
+        ok(AppearanceTools.fade3(0xFF000000, 0xFFFF0000, 0xFFFFFFFF, 0f) == 0xFF000000,
+                "fade3 start");
+        ok(AppearanceTools.fade3(0xFF000000, 0xFFFF0000, 0xFFFFFFFF, 1f) == 0xFFFFFFFF,
+                "fade3 end");
+
+        // --- freeform drag resize ---
+        int[] rTop = AppearanceTools.dragResize(0, 86, 100, 94, 0, -100, 1000, 500);
+        ok(rTop[0] > 86 && rTop[1] == 100 && rTop[2] == 94, "top drag = height only");
+        int[] rSide = AppearanceTools.dragResize(1, 86, 80, 94, 100, 0, 1000, 500);
+        ok(rSide[1] == 90 && rSide[0] == 86, "side drag = width only");
+        int[] rCorner = AppearanceTools.dragResize(2, 86, 80, 94, 100, -50, 1000, 500);
+        ok(rCorner[0] > 86 && rCorner[1] > 80 && rCorner[2] > 94,
+                "corner drag scales height+width+text together");
+        int[] rClamp = AppearanceTools.dragResize(2, 130, 100, 130, 9999, -9999, 1000, 500);
+        ok(rClamp[0] == 135 && rClamp[1] == 100 && rClamp[2] == 135,
+                "corner drag clamps to max");
+        int[] rMin = AppearanceTools.dragResize(0, 70, 60, 80, 0, 9999, 1000, 500);
+        ok(rMin[0] == 62, "height drag clamps to min");
+
+        // --- spacebar presets: exactly 15, animated, static off ---
+        ok(AppearanceTools.SPACE_PRESET_NAMES.length == 15, "15 space presets");
+        ok(AppearanceTools.SPACE_PRESET_FRAMES.length == 15, "15 preset frame sets");
+        for (int i = 0; i < 15; i++) {
+            ok(AppearanceTools.SPACE_PRESET_FRAMES[i].length >= 3,
+                    "preset frames " + AppearanceTools.SPACE_PRESET_NAMES[i]);
+            ok(AppearanceTools.spacePresetFrame(i, 0, false)
+                    .equals(AppearanceTools.SPACE_PRESET_FRAMES[i][0]),
+                    "preset static first frame " + i);
+            ok(AppearanceTools.spacePresetIntervalMs(i) >= 300,
+                    "preset interval subtle " + i);
+        }
+        ok(!AppearanceTools.spacePresetFrame(7, 520, true)
+                .equals(AppearanceTools.spacePresetFrame(7, 0, true)),
+                "preset animates");
+        ok(AppearanceTools.clampSpacePreset(99) == 14, "preset clamp high");
+        ok(AppearanceTools.clampSpacePreset(-2) == 0, "preset clamp low");
+        ok(AppearanceTools.spacePresetFrame(0, 0, false).equals("SleekBoard"),
+                "preset 0 clean default");
+        // snappy default: 150% = 146ms (was 100% = 220ms default)
+        ok(AppearanceTools.animDurationMs(150) == 146, "snappy default duration");
+
         System.out.println("AppearanceToolsTest: " + checks + "/" + checks + " checks passed");
     }
 }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SleekBoard status-bar / notification icon: monochrome silhouette
+     of the app icon (fox ears over a keyboard), white on transparent
+     so Android tints it. 24dp canvas, art inside x=3..21 / y=3..21
+     (3dp safe-zone padding on every side, nothing clipped). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <!-- fox ears -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M4.2,10.2 L5.6,3.4 L10,7.4 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M19.8,10.2 L18.4,3.4 L14,7.4 Z"/>
+    <!-- keyboard body with key + spacebar cutouts (even-odd) -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M5.8,9.6 h12.4 a2.4,2.4 0 0 1 2.4,2.4 v6.2 a2.4,2.4 0 0 1 -2.4,2.4 h-12.4 a2.4,2.4 0 0 1 -2.4,-2.4 v-6.2 a2.4,2.4 0 0 1 2.4,-2.4 z
+        M5.6,12.2 h2.6 v2 h-2.6 z
+        M9.4,12.2 h2.6 v2 h-2.6 z
+        M13.2,12.2 h2.6 v2 h-2.6 z
+        M17,12.2 h1.4 v2 h-1.4 z
+        M5.6,15.4 h2.6 v2 h-2.6 z
+        M17,15.4 h1.4 v2 h-1.4 z
+        M9.4,15.4 h6.4 v2 h-6.4 z"/>
+</vector>

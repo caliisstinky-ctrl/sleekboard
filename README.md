@@ -1,9 +1,133 @@
-# sleekboard v0.17.2
+# sleekboard v0.18.4
 yeah it's a keyboard. gboard vibes, my code tho. phantom violet amoled
 default, pink is just a tiny accent, don't start.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.18.4 — corrections that actually correct:
+- autocorrect perfection: dictionary 1.1k -> 3,759 deduped words
+  (curated everyday + tech vocab: install/update/settings/version/
+  correct/prediction/dictionary/welcome/download/account..., plus
+  morphological forms). ranking penalizes first-letter mismatch
+  (rember -> remember, not member); confidence is ranked score
+  margin + absolute distance, strength setting still modulates.
+  typo table 34/34 confident: teh recieve realy happend writting
+  finaly helo sory mony hungy keybord mesage instal updte versoin
+  setings corect predction dictinary welcom goin makin readin
+  thnaks pleese becuse freind tomorow goverment libary langage
+  peopel wierd rember. valid cali/phantom/sleek/hello/cat/form/
+  from kept. capitalized names checked in the field BEFORE
+  correcting. learned substitution typos (hellp) lose immunity;
+  explicit star words and names/slang stay kept.
+- snappier defaults (explicit settings kept): press animation
+  220ms -> 146ms (animSpeed default 100 -> 150), hold delay
+  380 -> 300ms, backspace repeat floor 300 -> 240ms, rollover
+  flush 80 -> 45ms, field resync 40 -> 16ms, settings search
+  debounce 350 -> 180ms. ticker stays 16ms partial-invalidate.
+- 15 animated spacebar presets in settings > theme > spacebar
+  text/icon: SleekBoard, sparkle sleek, happy face, bear, bad
+  apple, cat face, fox ears, twinkle stars, wave, heartbeat,
+  moon phases, sparkle cycle, cat blink, loading dots,
+  equalizer. animated previews in the picker, animation toggle
+  (off = static first frame), pauses when hidden, repaints only
+  the spacebar. existing customized label kept on upgrade.
+- remember emails: frequent addresses learned in normal text
+  fields only (never password/email-login sensitive fields,
+  incognito, or learning-off), suggested in the top bar on
+  prefix/@, tap inserts full address. manage/delete/clear in
+  settings > prediction & dictionary > saved emails. on-device
+  only, persists across installs-over with the dictionary.
+- settings reorganized gboard-style (original code): languages,
+  preferences, theme, typing, glide typing, prediction &
+  dictionary, voice typing, clipboard, emoji, toolbar & hub,
+  editing & gestures, advanced. category list -> category page,
+  search across all. audit: 92 settings, 13 sections, 0
+  orphaned, 0 duplicated; clipboard shared settings still once.
+- sleek figma tokens: true black bg, #120A24 surface, #1A0F2E
+  card, pink #FF6BCE -> violet #A86BFF gradient primary, radius
+  24 cards, 48dp touch targets, poppins. figma MCP starter limit
+  still blocks canvas writes; spec updated in sleek-design.
+- notification/status-bar icon: monochrome fox-ears-over-keyboard
+  silhouette matching the app icon, 24dp with 3dp safe-zone
+  padding all sides, verified render bounds at 24/48/72/96/144px.
+- installs over v0.18.3, same signer, settings/dictionary/
+  emails stay, no internet.
+
+new in v0.18.3 — your words stay yours:
+- correct on space toggle (typing settings, on by default): off =
+  pressing space never replaces your word, shorthand included.
+  punctuation still fixes, top bar still offers the fix to tap.
+- auto-protect spelled-out words (on by default): backspace and
+  retype letters inside a word, undo a fix and space it again, or
+  type a capitalized name mid-sentence, and the word is kept exactly
+  as typed and starred in your dictionary. hold any top-bar word
+  to remove it again (gboard trash style).
+- accidentally saved misspellings fixed: likely typos are no longer
+  learned, protected at count 2, or predicted. ones already saved
+  show with a ? and a did-you-mean in your dictionary, with a
+  one-tap "forget misspelled learned words". explicit star words
+  and names/slang (cali is not "call") are never flagged.
+- predictions: dropped/scrambled-letter subsequence matching
+  (kybrd -> keyboard) under the existing spatial scoring.
+- default base stays the dark figma-glass clean violet theme.
+  installs over v0.18.2, settings/dictionary stay.
+
+new in v0.18.2 — clean ?123 + gboard key style default:
+- ?123 is gboard-clean: numbers, symbols, =\< row, bottom row.
+  four rows, same height as letters. the ★♥♪ arrow strip that
+  used to squash everything as a fifth row is tucked into the
+  =\< page as one uniform 10-key row (★♥♪→←↑↓●○◆). custom
+  symbols toggle still controls it, off removes it there too.
+- gboard key style is the default look: clean violet theme
+  (deep violet panel, violet-glass keys, violet accent), flat
+  keys with no idle borders, function keys (shift/delete/?123/
+  ABC/=\<) flat and darker like gboard, pill spacebar, flat
+  suggestion strip with hairline dividers instead of tinted
+  pills. key borders setting still turns borders back on.
+- installs over v0.18.1, settings stay. explicit theme/border
+  choices are untouched; only defaults changed.
+
+new in v0.18.1 — clipboard settings deduped:
+- history limit, pinned max, keep-clips-for, auto-delete and clear
+  history are shared settings, so they now live once in a single
+  "shared clipboard settings" card at the top of settings >
+  clipboard.
+- each clipboard feature's options (enhancements, longer history,
+  pinned, plain paste, quick paste, toolbar, labels, retention)
+  show only that feature's own explanation. the same sliders are
+  no longer repeated inside every feature, and the section no
+  longer repeats them underneath either.
+- no pref keys changed: your existing history/pin/retention values
+  carry over exactly. installs over v0.18.0, settings stay.
+
+new in v0.18.0 — monet, freeform drag resize, 3d press, poppins:
+- monet for real: settings > look & animation > monet (material
+  you) derives the whole palette (bg/key/special/text/muted/
+  accent) from your wallpaper dynamic colors, dark glass always,
+  rides on any theme including imported ones. the monet wallpaper
+  theme uses the same full palette now, not just an accent swap.
+  wallpaper prominent-color fallback pre-android-12. custom
+  accent still beats monet, amoled/frosted still stack on top.
+- freeform drag resize like a widget: hub > tools > resize, drag
+  the top edge for height, side edges for width, corner handle
+  scales height + width + key text together live. dimension pill
+  shows % wide / % tall, tap ✓ to finish. keyboard width slider
+  (55-100%) in settings > layout & size too. settings persist,
+  installs-over keeps everything.
+- colored 3d button press: four new presets (23 total) — 3d
+  press (cap sinks into colored base), 3d neon depth (edge light
+  under the cap), 3d jelly (squash + wobble), 3d prism (cap
+  lifts off colored sides). extruded side walls, floor shadow,
+  glossy top face. settings > look > 3d keycaps keeps the depth
+  visible even idle. animation color modes/palettes drive the
+  side-wall colors.
+- poppins regular everywhere: keyboard labels, settings, hub,
+  demo. medium only for emphasis. bundled offline (ofl), no
+  internet as always.
+- tests: appearance 205 checks incl. monet derivation + drag
+  resize math, full suite + static audits pass.
+
 
 new in v0.17.0 — settings tabs, no dead options:
 - settings is correlating tabs now: typing, layout, look, toolbar
@@ -423,30 +547,3 @@ Build: `bash scripts/build-manual.sh`
 
 ## v0.17.2 overnight audit (Dec 30 2026)
 87 settings / 8 tabs / 12 dropdowns / 5 segmented / 34 slider rows (27 keys, no range drift, defaults in range) re-traced: zero dead. Fixed: UI/bug-report version labels still said v0.17.0 in the v0.17.1 APK; blocked-fix logic blocked the corrected word instead of the fix (now stores typed→corrected pairs, manager shows "teh → the", old plain entries still honored); animation studio notes preset Off keeps the toggle off. Autocorrect: sensitive-field/protected-token/stale-word guards, undo + suppress, strength margins verified in code. Badge: clip/hub pink dot = quick-paste valid (10 min, not incognito/sensitive), clears on paste; long-press hint badges honor Hide Long-Press Accents. Animations: 19 presets, release-settle, 5s hard cap, watchdog + detach cleanup — no stuck path found. Same signer/package, installs-over, no INTERNET.
-
-## Setup / build
-
-Credit: Cali.
-
-Requirements: JDK 17+, `zip`, and the Android SDK with platform
-`android-34` and build-tools `34.0.0`. Point the scripts at your SDK with
-`ANDROID_HOME` (or `ANDROID_SDK_ROOT`); `JAVA_HOME` is optional if `javac`
-is on your `PATH`.
-
-```sh
-export ANDROID_HOME="$HOME/Android/Sdk"   # adjust to your SDK location
-./setup.sh --check   # verify JDK + Android SDK only
-./setup.sh           # verify, then build via build.sh / Gradle if present
-```
-
-If the executable bit was not preserved when this repo was pushed/uploaded,
-run `chmod +x setup.sh build.sh` first, or invoke them as `bash setup.sh`.
-
-> Note: there is no Gradle wrapper in this copy; `setup.sh` builds via
-> `scripts/build-manual.sh` (manual aapt2/javac/d8 pipeline). Off-device
-> logic tests: `bash scripts/test-root-tools.sh` (JDK only).
-
-The build is debug-signed with a locally generated debug keystore
-(`debug.keystore`, git-ignored — never commit a real signing key). The
-resulting APK is written under `build/` (or
-`app/build/outputs/apk/debug/` for the manual/Gradle layout).

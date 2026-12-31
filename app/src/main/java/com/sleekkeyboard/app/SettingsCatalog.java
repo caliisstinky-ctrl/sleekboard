@@ -1,37 +1,54 @@
 package com.sleekkeyboard.app;
 
-// v0.17.0 settings organization. Every setting section lives in
-// exactly one correlating tab, so settings is tabs + collapsible
-// sections + search instead of one endless scroll. Pure logic so
-// the catalog integrity is unit-testable off-device.
+// v0.18.4 settings organization: clean categorized list in the
+// spirit of Gboard's settings structure (Languages, Preferences,
+// Theme, Typing, Glide, Voice, Clipboard, Emoji, Advanced...),
+// adapted to Sleek features, original code. Every setting section
+// lives in exactly one category; search spans every category.
+// Pure logic so catalog integrity is unit-testable off-device.
 public class SettingsCatalog {
     public static final String[] TABS = {
-        "Typing", "Layout", "Look", "Toolbar & Hub",
-        "Clipboard", "Emoji & Voice", "Privacy", "More"
+        "Languages", "Preferences", "Theme", "Typing",
+        "Glide typing", "Prediction & dictionary", "Voice typing",
+        "Clipboard", "Emoji", "Toolbar & hub",
+        "Editing & gestures", "Advanced"
     };
     public static final String[] TAB_SUB = {
-        "autocorrect, prediction, glide, dictionary",
-        "height, width, layouts, one hand, floating",
-        "themes, borders, animations, spacebar",
-        "hub button, toolbar buttons, quick actions",
+        "layouts, globe key, numeric keypad",
+        "size, one hand, floating, vibration, popup",
+        "themes, spacebar presets, animations, borders",
+        "autocorrect, shorthand, punctuation, snippets",
+        "swipe through the letters, trail",
+        "suggestions, next word, your words + emails",
+        "mic, voice punctuation, compact toolbar",
         "clip history, pins, retention, quick paste",
-        "emoji panel, favorites, kaomoji, voice",
-        "password chips, incognito, backup, reset",
-        "root tab, dev tab, about this build"
+        "emoji panel, favorites, kaomoji, size",
+        "hub button, toolbar buttons, quick actions",
+        "cursor, swipe tricks, backspace, undo",
+        "autofill, incognito, backup, root + dev tabs"
     };
-    // section -> tab index. Sections keep their old names where the
-    // pref keys already exist; only the grouping changed.
+    public static final String[] TAB_ICONS = {
+        "\uD83C\uDF10", "\u2699", "\u25D0", "\u2328",
+        "\u3030", "\uD83D\uDD2E", "\uD83C\uDFA4",
+        "\uD83D\uDCCB", "\uD83D\uDE00", "\u2726",
+        "\u270E", "\u2692"
+    };
+    // section -> category index. Each section in exactly one
+    // category, so nothing is orphaned or duplicated.
     public static final String[][] SECTION_TAB = {
-        {"Typing", "0"},
-        {"Prediction & dictionary", "0"},
-        {"Editing & gestures", "0"},
-        {"Layout & size", "1"},
-        {"Look & animation", "2"},
-        {"Toolbar & hub", "3"},
-        {"Clipboard", "4"},
-        {"Emoji & voice", "5"},
-        {"Privacy & system", "6"},
-        {"Root & dev", "7"}
+        {"Languages & layout", "0"},
+        {"Preferences", "1"},
+        {"Theme", "2"},
+        {"Autocorrect", "3"},
+        {"Typing aids", "3"},
+        {"Glide typing", "4"},
+        {"Prediction & dictionary", "5"},
+        {"Voice typing", "6"},
+        {"Clipboard", "7"},
+        {"Emoji", "8"},
+        {"Toolbar & hub", "9"},
+        {"Editing & gestures", "10"},
+        {"Advanced", "11"}
     };
     public static int tabForSection(String section) {
         if (section != null)
@@ -56,7 +73,7 @@ public class SettingsCatalog {
     public static int clampSuggCount(int n) {
         return Math.max(1, Math.min(5, n));
     }
-    // Search matches title, description, section or tab name.
+    // Search matches title, description, section or category name.
     public static boolean matches(String query, String section,
                                   String title, String desc) {
         if (query == null || query.trim().isEmpty()) return true;

@@ -2,7 +2,7 @@
 # Off-device logic tests for the Root tab helpers (pure Java, no Android).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+export JAVA_HOME="${JAVA_HOME:-$HOME/workspace/jdk/current}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -131,3 +131,72 @@ grep -q 'previewNear' "$IME" || fail7 "slide-off preview gating missing"
 grep -q '"Sleek ★"' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail7 "Sleek default theme missing"
 grep -rqi 'kitsune' app/src/main/java/ && fail7 "old theme wording in user-facing source"
 echo "ok - static audit: stuck preview lifecycle, Sleek default"
+
+# --- v0.18.1 static audit: clipboard shared settings exactly once ---
+fail8(){ echo "STATIC FAIL: $1"; exit 1; }
+[ "$(grep -c 'miniSlider("history clips to keep"' "$MAIN")" = "1" ] || fail8 "history slider duplicated"
+[ "$(grep -c 'miniSlider("pinned clips max"' "$MAIN")" = "1" ] || fail8 "pinned slider duplicated"
+[ "$(grep -c 'dropdown("clipRetentionH"' "$MAIN")" = "1" ] || fail8 "retention dropdown duplicated"
+[ "$(grep -c 'clear clipboard history (pins stay)' "$MAIN")" = "1" ] || fail8 "clear history duplicated"
+grep -q 'clipboardSharedCard(col)' "$MAIN" || fail8 "shared clipboard card not rendered"
+grep -q 'sliderInto("history clips to keep"' "$MAIN" && fail8 "section extras repeats history slider"
+echo "ok - static audit: clipboard shared settings once"
+
+# --- v0.18.2 static audit: clean ?123 + gboard key style default ---
+fail9(){ echo "STATIC FAIL: $1"; exit 1; }
+# custom strip must NOT be in the MODE_SYM block, must be in MODE_SYM2
+awk '/mode == MODE_SYM\) \{/,/mode == MODE_SYM2/' "$IME" > /tmp/sb-sym.txt
+grep -q 'row("★' /tmp/sb-sym.txt && fail9 "custom strip still on ?123 page"
+awk '/mode == MODE_SYM2\) \{/,/mode == MODE_EMOJI/' "$IME" > /tmp/sb-sym2.txt
+grep -q 'row("★♥♪→←↑↓●○◆",null)' /tmp/sb-sym2.txt || fail9 "custom strip not tucked in =< page"
+grep -q 'isFunctionKey' "$IME" || fail9 "gboard function-key style missing"
+grep -q 'flag("patch_borders", false)' "$IME" || fail9 "borders not off by default"
+grep -q '0xFF000000,0xFF120A24,0xFF1A0F2E' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail9 "clean violet default theme missing"
+echo "ok - static audit: clean ?123, strip tucked, gboard violet default"
+
+# --- v0.18.3 static audit: space toggle, auto-protect, typo learning ---
+fail10(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'patch_correct_on_space' "$IME" || fail10 "correct-on-space not wired in ime"
+grep -q 'patch_correct_on_space' "$MAIN" || fail10 "correct-on-space setting missing"
+grep -q 'patch_auto_protect' "$IME" || fail10 "auto-protect not wired in ime"
+grep -q 'deliberateSpelling' "$IME" || fail10 "spelled-out detection missing"
+grep -q 'likelyMisspelling' "$IME" || fail10 "misspelling guard missing in ime"
+grep -q 'forget misspelled learned words' "$MAIN" || fail10 "dictionary cleanup missing"
+grep -q 'subsequence' "$IME" || fail10 "subsequence prediction missing"
+echo "ok - static audit: space toggle, auto-protect, typo guard"
+
+# --- v0.18.4 static audit: corrections, presets, emails, categories, icon ---
+fail11(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'rankedCorrections' "$IME" || fail11 "ranked corrections not wired in ime"
+grep -q 'correctionConfident' "$IME" || fail11 "ranked confidence not wired"
+grep -q 'isCapitalizedName' "$IME" || fail11 "name check before correction missing"
+grep -q 'patch_learn_emails' "$IME" || fail11 "email learning not wired in ime"
+grep -q 'patch_learn_emails' "$MAIN" || fail11 "remember emails setting missing"
+grep -q 'savedEmails' "$MAIN" || fail11 "saved emails manager missing"
+grep -q 'clear saved emails' "$MAIN" || fail11 "clear saved emails missing"
+grep -q 'SPACE_PRESET_NAMES' "$MAIN" || fail11 "space preset picker missing"
+grep -q 'patch_space_anim' "$IME" || fail11 "space preset animation toggle not wired"
+grep -q 'spaceTicker' "$IME" || fail11 "space preset ticker missing"
+grep -q 'stopSpaceTicker' "$IME" || fail11 "space ticker pause on hide missing"
+[ "$(grep -c 'SPACE_PRESET_NAMES = {' app/src/main/java/com/sleekkeyboard/app/AppearanceTools.java)" = "1" ] || fail11 "preset names missing"
+grep -q '"Languages", "Preferences", "Theme", "Typing"' app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java || fail11 "gboard-style categories missing"
+grep -q 'settingsCategoryOpen' "$MAIN" || fail11 "category list/detail missing"
+grep -q 'ic_stat_sleekboard' app/src/main/java/com/sleekkeyboard/app/RootWatcherService.java || fail11 "notification icon not wired"
+[ -f app/src/main/res/drawable/ic_stat_sleekboard.xml ] || fail11 "notification icon asset missing"
+grep -q 'android:width="24dp"' app/src/main/res/drawable/ic_stat_sleekboard.xml || fail11 "notification icon not 24dp"
+grep -q '"animSpeed", 150' "$IME" || fail11 "snappy anim default missing"
+grep -q '"longDelay",300' "$IME" || grep -q '"longDelay", 300' "$IME" || fail11 "snappy hold default missing"
+# every SETTINGS section exists in the catalog, no orphan/dupe keys
+python3 - <<'PYEOF' || fail11 "settings category audit"
+import re, collections, sys
+main = open('app/src/main/java/com/sleekkeyboard/app/MainActivity.java').read()
+cat = open('app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java').read()
+settings = re.findall(r'\{"([^"]+)","([^"]+)","([^"]+)","([01])"', main)
+sections = set(re.findall(r'\{"([^"]+)", "\d+"\}', cat))
+keys = [k for _, _, k, _ in settings]
+orphans = [s for s, _, _, _ in settings if s not in sections]
+dupes = [k for k, v in collections.Counter(keys).items() if v > 1]
+print(f"settings audit: {len(settings)} settings, {len(sections)} sections, orphans={orphans}, dupes={dupes}")
+sys.exit(1 if orphans or dupes else 0)
+PYEOF
+echo "ok - static audit: v0.18.4 corrections/presets/emails/categories/icon"
