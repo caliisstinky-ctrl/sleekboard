@@ -164,14 +164,26 @@ public class Prefs {
  private static String colorsCacheKey=null;
  public static void invalidateColors(){colorsCache=null;colorsCacheKey=null;}
  public static int[] colors(Context c){
-  String key=theme(c)+"|"+b(c,"customThemeActive",false)+"|"+i(c,"customThemeIndex",-1)
+  String key=theme(c)+"|"+b(c,"patch_mech",true)+"|"+i(c,"mechPalette",-1)
+   +"|"+i(c,"mechMode",0)+"|"+i(c,"mechPoints",0)+"|"+b(c,"customThemeActive",false)+"|"+i(c,"customThemeIndex",-1)
    +"|"+b(c,"patch_monet",false)+"|"+b(c,"patch_custom_accent",false)
    +"|"+i(c,"customAccent",0)+"|"+b(c,"patch_amoled",false)
    +"|"+b(c,"patch_frosted",false)+"|"+i(c,"transparency",70)
    +"|"+sp(c).getString("customThemes","").length();
   if(colorsCache!=null&&key.equals(colorsCacheKey))return colorsCache;
   int[] out;
-  if(customThemeActive(c))
+  int mechPal=i(c,"mechPalette",-1);
+  if(b(c,"patch_mech",true)&&mechPal>=0){
+   int mode=Math.max(0,Math.min(2,i(c,"mechMode",0)));
+   // 0..21 color themes, 100.. signature (locked falls back)
+   if(mechPal>=100&&MechTools.signatureUnlocked(mechPal-100,i(c,"mechPoints",0)))
+    out=MechTools.signaturePalette(mechPal-100,mode);
+   else if(mechPal<100)out=MechTools.themePalette(mechPal,mode);
+   else out=colorsFor(c,theme(c));
+   if(b(c,"patch_custom_accent",false)&&i(c,"customAccent",0)!=0)
+    out[5]=i(c,"customAccent",0);
+  }
+  else if(customThemeActive(c))
    out=colorsForCustom(c,customThemes(c).get(i(c,"customThemeIndex",0)).colors);
   else out=colorsFor(c,theme(c));
   colorsCache=out;colorsCacheKey=key;

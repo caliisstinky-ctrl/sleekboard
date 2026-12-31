@@ -56,7 +56,11 @@ public class MainActivity extends Activity{
  static final String[][] SETTINGS={
  {"Theme","Frosted Glass","patch_frosted","0","see-through keys and panel, slider in its options"},
  {"Theme","Monet (Material You)","patch_monet","0","whole palette from your wallpaper colors, rides on any theme"},
- {"Theme","3D Keycaps","patch_3d_keys","0","colored extruded key depth even when idle, 3d presets press deeper"},
+ {"Theme","Mechanical Keycaps","patch_mech","1","3d caps with side walls + matte texture that sink when tapped. 17 profiles, studio below"},
+ {"Theme","RGB Backlight","patch_rgb","1","12 gaming effects bleeding around the caps, 24 colors, studio below"},
+ {"Theme","Caps Lock Light","patch_caps_light","1","little led on shift: accent = shift, green = caps lock"},
+ {"Theme","Animated Key Entrance","patch_mech_entrance","1","keys rise in staggered when the keyboard opens"},
+ {"Theme","3D Keycaps (old)","patch_3d_keys","0","colored extruded key depth even when idle, 3d presets press deeper"},
  {"Theme","AMOLED Dark","patch_amoled","0","true black on any theme, no fake gray"},
  {"Theme","Rounded Keyboard Panel","patch_rounded_panel","1","round corners, slider does it"},
  {"Theme","Key Shape Selection","patch_key_shape","1","corner slider shapes the keys too"},
@@ -696,7 +700,7 @@ public class MainActivity extends Activity{
     float wgt=(ch=='⇧'||ch=='⌫')?1.5f:1f;
     char disp=Prefs.b(this,"patch_upper_labels",false)&&Character.isLetter(ch)?Character.toUpperCase(ch):ch;
     TextView k=text(""+disp,(int)(13*tScale),col[3],false);k.setGravity(Gravity.CENTER);
-    k.setBackground(glass(col[1],AppearanceTools.luminance(col[1])>0.5?0x22000000:0x22FFFFFF,Math.max(4,corner)));
+    k.setBackground(glass((ch=='⇧'||ch=='⌫')&&Prefs.i(this,"mechAccentKeys",1)>=2?col[5]:col[1],AppearanceTools.luminance(col[1])>0.5?0x22000000:0x22FFFFFF,Math.max(4,corner)));if(Prefs.b(this,"patch_mech",true))k.setElevation(dp(3));
     LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(0,dp(keyH),wgt);
     kp.leftMargin=dp(1+gapDp/2);kp.rightMargin=dp(1+gapDp/2);k.setLayoutParams(kp);r.addView(k);}
    if(row.length()==9){View sp=new View(this);sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,0.45f));r.addView(sp);}
@@ -1064,6 +1068,7 @@ public class MainActivity extends Activity{
    root.addView(rc2);
   }else if(sec.equals("Theme")){
    root.addView(rowButton("◐","themes","right now wearing "+Prefs.themeName(this)+" — tap to change",col,v->{tab="Themes";build();}));
+   mechStudio(col);
    sliderInto("glow","glow",0,100,"%",30,col);
    sliderInto("key border width","borderWidth",0,4," dp",1,col);
    animationStudio(col);
@@ -1090,6 +1095,113 @@ public class MainActivity extends Activity{
  void sliderInto(String label,String key,int min,int max,String unit,int def,int[] col){
   LinearLayout c=card(col);c.setPadding(dp(12),dp(6),dp(12),dp(6));
   c.addView(miniSlider(label,key,min,max,unit,def,col));root.addView(c);
+ }
+
+ // Mechanical studio: profiles, RGB, sounds, 22 color themes x
+ // light/dark/AMOLED, 54 signature themes unlocked by typing.
+ // Patterns researched from Brams' public listing; all palettes,
+ // geometry and sounds are original Sleek code (MechTools).
+ void mechStudio(int[] col){
+  LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],90),24));
+  c.addView(eyebrow("mechanical studio",col));
+  c.addView(h2("keys you can feel",col));
+  int points=Prefs.i(this,"mechPoints",0);
+  int total=Prefs.i(this,"mechKeysTotal",0);
+  c.addView(body("3d caps sink into their base with side walls, shadow and matte grain. "
+   +total+" keys typed • "+points+" sleek points • "
+   +MechTools.unlockedCount(points)+"/"+MechTools.SIGNATURE_COUNT
+   +" signature themes unlocked. typing earns points, points unlock themes.",col));
+  c.addView(miniToggle("mechanical keycaps","patch_mech",true,col));
+  int prof=MechTools.clampProfile(Prefs.i(this,"mechProfile",0));
+  c.addView(dropdown("mechProfile","keycap profile (17)",MechTools.PROFILE_NAMES,prof,col,
+   ii->{Prefs.sp(this).edit().putInt("mechProfile",ii).putBoolean("patch_mech",true).apply();
+    toast(MechTools.PROFILE_NAMES[ii]+" caps");build();}));
+  c.addView(miniSlider("cap depth","mechDepth",30,200,"%",100,col));
+  c.addView(miniToggle("matte texture + dish shading","patch_mech_matte",true,col));
+  c.addView(miniToggle("caps lock light","patch_caps_light",true,col));
+  c.addView(miniToggle("animated key entrance","patch_mech_entrance",true,col));
+  int acc=Math.max(0,Math.min(3,Prefs.i(this,"mechAccentKeys",1)));
+  c.addView(dropdown("mechAccentKeys","accent keys",
+   new String[]{"none","enter only","enter + shift + delete","all function + space"},acc,col,
+   ii->{Prefs.sp(this).edit().putInt("mechAccentKeys",ii).apply();build();}));
+  c.addView(miniToggle("rgb backlight","patch_rgb",true,col));
+  int fx=Math.max(0,Math.min(MechTools.RGB_EFFECTS.length-1,Prefs.i(this,"rgbEffect",0)));
+  c.addView(dropdown("rgbEffect","rgb effect (12)",MechTools.RGB_EFFECTS,fx,col,
+   ii->{Prefs.sp(this).edit().putInt("rgbEffect",ii).putBoolean("patch_rgb",true).apply();
+    toast(MechTools.RGB_EFFECTS[ii]+" rgb");build();}));
+  c.addView(miniSlider("backlight intensity","rgbIntensity",0,100,"%",35,col));
+  c.addView(body("backlight color (24):",col));
+  int rgbCur=Math.max(0,Math.min(MechTools.RGB_COLORS.length-1,Prefs.i(this,"rgbColor",1)));
+  for(int r0=0;r0<MechTools.RGB_COLORS.length;r0+=8){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,dp(40));rp.topMargin=dp(6);row.setLayoutParams(rp);
+   for(int i=r0;i<Math.min(r0+8,MechTools.RGB_COLORS.length);i++){final int ii=i;
+    Button b=new Button(this);b.setText(ii==rgbCur?"●":"");
+    b.setTextColor(0xFF000000);b.setTextSize(14);
+    b.setBackground(fill(MechTools.RGB_COLORS[ii],12));
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.setOnClickListener(v->{Prefs.sp(this).edit().putInt("rgbColor",ii)
+     .putBoolean("patch_rgb",true).apply();build();});
+    row.addView(b);}
+   c.addView(row);}
+  int snd=MechTools.clampSound(Prefs.i(this,"mechSound",0));
+  c.addView(dropdown("mechSound","mechanical sound (14)",MechTools.SOUND_NAMES,snd,col,
+   ii->{Prefs.sp(this).edit().putInt("mechSound",ii).putBoolean("patch_sound",true).apply();
+    toast(MechTools.SOUND_NAMES[ii]+" sound on");build();}));
+  c.addView(miniSlider("click volume","soundVolume",0,100,"%",50,col));
+  int mode=Math.max(0,Math.min(2,Prefs.i(this,"mechMode",0)));
+  c.addView(segmented("theme mode",MechTools.MODE_NAMES,mode,col,
+   ii->{Prefs.sp(this).edit().putInt("mechMode",ii).apply();build();}));
+  int pal=Prefs.i(this,"mechPalette",-1);
+  c.addView(body(pal<0?"wearing your sleek theme. tap a color theme to switch — every one comes in dark, light and amoled:"
+   :"tap another, or go back to your sleek theme. mode above applies to all of them:",col));
+  if(pal>=0)c.addView(primary("back to my sleek theme",col,v->{
+   Prefs.sp(this).edit().putInt("mechPalette",-1).apply();build();}));
+  for(int r0=0;r0<MechTools.THEME_NAMES.length;r0+=2){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(6);row.setLayoutParams(rp);
+   for(int i=r0;i<Math.min(r0+2,MechTools.THEME_NAMES.length);i++){final int ii=i;
+    int[] tp=MechTools.themePalette(ii,mode);
+    Button b=new Button(this);
+    b.setText((pal==ii?"● ":"")+MechTools.THEME_NAMES[ii]);
+    b.setAllCaps(false);b.setTextSize(12);
+    b.setTypeface(Prefs.typeface(this,pal==ii));
+    b.setTextColor(AppearanceTools.readableLabel(tp[1],tp[3]));
+    b.setBackground(glass(tp[1],tp[5],16));
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(52),1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.setOnClickListener(v->{Prefs.sp(this).edit().putInt("mechPalette",ii)
+     .putBoolean("patch_mech",true).apply();
+     toast(MechTools.THEME_NAMES[ii]+" loaded");build();});
+    row.addView(b);}
+   c.addView(row);}
+  c.addView(body("signature themes — unlock by typing ("+points+" pts):",col));
+  for(int r0=0;r0<MechTools.SIGNATURE_COUNT;r0+=2){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(6);row.setLayoutParams(rp);
+   for(int i=r0;i<Math.min(r0+2,MechTools.SIGNATURE_COUNT);i++){final int ii=i;
+    boolean un=MechTools.signatureUnlocked(ii,points);
+    int[] tp=MechTools.signaturePalette(ii,mode);
+    Button b=new Button(this);
+    b.setText(un?(pal==100+ii?"● ":"")+MechTools.signatureName(ii)
+     :"🔒 "+MechTools.signatureName(ii)+" • "+MechTools.signatureCost(ii));
+    b.setAllCaps(false);b.setTextSize(11);
+    b.setTypeface(Prefs.typeface(this,pal==100+ii));
+    b.setTextColor(un?AppearanceTools.readableLabel(tp[1],tp[3]):col[4]);
+    b.setBackground(glass(un?tp[1]:col[1],un?tp[5]:0x33FFFFFF,16));
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(52),1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.setOnClickListener(v->{
+     if(!MechTools.signatureUnlocked(ii,Prefs.i(this,"mechPoints",0))){
+      toast(MechTools.signatureName(ii)+" unlocks at "
+       +MechTools.signatureCost(ii)+" pts — keep typing");return;}
+     Prefs.sp(this).edit().putInt("mechPalette",100+ii)
+      .putBoolean("patch_mech",true).apply();
+     toast(MechTools.signatureName(ii)+" loaded");build();});
+    row.addView(b);}
+   c.addView(row);}
+  root.addView(c);
  }
  void animationStudio(int[] col){
   LinearLayout dc=card(col);dc.setBackground(glass(col[2],alpha(col[5],90),24));
@@ -1263,6 +1375,16 @@ public class MainActivity extends Activity{
     }
     c.addView(primary("re-read wallpaper colors",col,v->{Prefs.invalidateColors();build();}));
     break; }
+   case "patch_mech": case "patch_rgb": case "patch_caps_light":
+   case "patch_mech_entrance":
+    c.addView(body("the whole mechanical studio — profiles, rgb, sounds, color + signature themes — is one card in this section, right under themes.",col));break;
+   case "patch_sound": {
+    int snd=MechTools.clampSound(Prefs.i(this,"mechSound",0));
+    c.addView(dropdown("mechSound","mechanical sound",MechTools.SOUND_NAMES,snd,col,
+     ii->{Prefs.sp(this).edit().putInt("mechSound",ii).putBoolean("patch_sound",true).apply();toast(MechTools.SOUND_NAMES[ii]);build();}));
+    c.addView(miniSlider("click volume","soundVolume",0,100,"%",50,col));
+    c.addView(body("14 synthesized switch sounds, no recordings. space thocks lower, enter is brighter, delete is duller — each has its own voice.",col));
+    break; }
    case "patch_amoled":
     c.addView(body("forces the keyboard background to true black on any theme. keys keep their theme color.",col));break;
    case "patch_rounded_panel": case "patch_key_shape":
@@ -1366,10 +1488,8 @@ public class MainActivity extends Activity{
      Math.max(0,Math.min(2,Prefs.i(this,"oneHand",0))),col,
      ii->{Prefs.sp(this).edit().putInt("oneHand",ii).apply();build();}));break;
    case "vibrate":
+    c.addView(miniSlider("spacebar buzz strength","vibSpaceIntensity",1,255,"",170,col));
     c.addView(miniSlider("buzz strength","vibIntensity",10,255,"",120,col));break;
-   case "patch_sound":
-    c.addView(miniSlider("click volume","soundVolume",0,100,"%",50,col));
-    c.addView(body("only plays while keypress sound is on. your phone volume still rules overall.",col));break;
    case "patch_borders":
     c.addView(miniSlider("border width","borderWidth",0,4," dp",1,col));break;
    case "patch_upper_labels":

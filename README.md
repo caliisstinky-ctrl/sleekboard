@@ -1,9 +1,23 @@
-# sleekboard v0.18.9
-yeah it's a keyboard. gboard vibes, my code tho. clean sleek dark-glass default (true black panel, violet-glass
-keys), pink is just a tiny accent, don't start.
+# sleekboard v0.19.0
+yeah it's a keyboard. gboard vibes, my code tho. mechanical redo: 3d caps that sink, side walls, matte grain,
+rgb backlight, synthesized switch sounds. pink tiny accent.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.19.0 — mechanical redo (brams patterns, my code):
+- 3d keycaps default: walls/shadow/matte/dish, sink on tap,
+  17 profiles (oem/cherry/sa/dsa/xda/kat/mt3/asa/mda/dss/low/
+  choc/flat/pill/round/square/sculpted), depth slider.
+- 22 color themes x dark/light/amoled + 54 signature themes
+  unlocked by typing (sleek points, 1/key, on-device only).
+- rgb backlight: 12 effects, 24 colors, intensity. ticker
+  only while visible.
+- 14 synthesized mechanical sounds, space/enter/delete each
+  their own voice. caps light, staggered entrance, accent
+  clusters, spacebar buzz strength. studio in look & size.
+- installs over v0.18.9, same signer, settings kept, no
+  internet. 96 settings audit clean.
 
 new in v0.18.9 — deep perf pass (the lag was real, found it):
 - correction scan was the lag: checking learned words for saved

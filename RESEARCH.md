@@ -299,3 +299,29 @@ confidence margins, verbatim/completion/next-word strip, revert
 learning/blocking, personal dictionary, glide/cursor/delete gestures,
 clipboard/emoji/voice options already present. Online GIF/Translate/
 cloud proofread intentionally omitted for no-INTERNET.
+
+
+## Brams Keyboard (researched Dec 31, 2026)
+
+Public listing (AppBrain mirror of Play) + review coverage.
+Brams by Adrien Maciel, com.adrienmaciel.bramskeyboard, launched
+Sep 2026, 1960s German industrial design. Patterns copied into
+SleekBoard v0.19.0 as original code (MechTools.java):
+
+- 3D keys: shadows, side walls, matte texture, sink on tap
+- 17 keycap shapes incl. OEM/SA/DSA/XDA/KAT/MT3 profiles
+- 22 color themes x light/dark/AMOLED
+- 50+ signature themes unlocked by typing with points
+- Adjustable backlight, 12 RGB effects (wave/waterfall/
+  breathing/reactive/ripple/starlight/rain/fire...), 24 colors
+- Caps lock light, animated key entrance, rounded top corners
+- Adjustable height/spacing, one-handed (already in SleekBoard)
+- 14 mechanical sounds, space/enter/delete distinct, adjustable
+  vibration with separate spacebar strength
+- Privacy: no tracking, typing never leaves device (already
+  SleekBoard: no INTERNET at all)
+
+Not copied: code, art, recordings, branding, language packs,
+translation/voice models, points economy/branding. Sounds are
+synthesized PCM; palettes/profiles/effects are ours.
+Sources: appbrain.com/app/brams-keyboard, amajjii.com review.

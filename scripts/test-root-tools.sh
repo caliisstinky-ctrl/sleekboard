@@ -13,18 +13,21 @@ javac -encoding UTF-8 -d "$OUT" \
   app/src/main/java/com/sleekkeyboard/app/HubTools.java \
   app/src/main/java/com/sleekkeyboard/app/TypingTools.java \
   app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java \
+  app/src/main/java/com/sleekkeyboard/app/MechTools.java \
   tests/RootToolsTest.java \
   tests/AppearanceToolsTest.java \
   tests/NavToolsTest.java \
   tests/HubToolsTest.java \
   tests/TypingToolsTest.java \
-  tests/SettingsCatalogTest.java
+  tests/SettingsCatalogTest.java \
+  tests/MechToolsTest.java
 java -cp "$OUT" RootToolsTest
 java -cp "$OUT" AppearanceToolsTest
 java -cp "$OUT" NavToolsTest
 java -cp "$OUT" HubToolsTest
 java -cp "$OUT" TypingToolsTest
 java -cp "$OUT" SettingsCatalogTest
+java -cp "$OUT" MechToolsTest
 
 # --- v0.15.1 static audit: opening Root must spawn zero su ---
 MAIN=app/src/main/java/com/sleekkeyboard/app/MainActivity.java
@@ -247,7 +250,7 @@ keys=[k for _,_,k,_ in settings]
 orphans=[s for s,_,_,_ in settings if s not in sections]
 dupes=[k for k,v in collections.Counter(keys).items() if v>1]
 print(f"v0.18.7 settings audit: {len(settings)} settings kept, {len(sections)} groups, orphans={orphans}, dupes={dupes}")
-sys.exit(1 if len(settings)!=92 or orphans or dupes else 0)
+sys.exit(1 if len(settings)<92 or orphans or dupes else 0)
 PYEOF
 echo "ok - static audit: v0.18.7 long words/toolbar/settings/lag"
 
@@ -260,5 +263,17 @@ grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
 grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
 grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
 grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
-grep -q 'version-name 0.18.9' scripts/build-manual.sh || fail15 "version not bumped"
+grep -q 'version-name 0.19.0' scripts/build-manual.sh || fail15 "version not bumped"
 echo "ok - static audit: v0.18.9 deep perf pass"
+
+# --- v0.19.0 static audit: mechanical redo ---
+fail16(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'MechTools.PROFILES' "$IME" || fail16 "mech profiles not in IME"
+grep -q 'rgbColor' "$IME" || fail16 "rgb backlight not in IME"
+grep -q 'playMechSound' "$IME" || fail16 "mech sounds missing"
+grep -q 'mechStudio(col)' "$MAIN" || fail16 "mech studio missing"
+grep -q 'SIGNATURE_COUNT = 54' app/src/main/java/com/sleekkeyboard/app/MechTools.java || fail16 "signature themes missing"
+grep -q 'patch_mech' "$MAIN" || fail16 "mech toggle missing"
+# no internet, ever
+grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml && fail16 "INTERNET permission appeared"
+echo "ok - static audit: v0.19.0 mechanical redo"

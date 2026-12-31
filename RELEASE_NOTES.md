@@ -1,25 +1,35 @@
-# SleekBoard v0.18.9 — release notes
+# SleekBoard v0.19.0 — release notes
 
-Deep perf pass. The lag was real, found it:
+Mechanical redo. Patterns researched from Brams Keyboard's public
+listing; every palette, profile geometry, effect and sound is
+original Sleek code (no Brams code/art/recordings).
 
-- Correction scan was the lag: checking learned words for saved
-  misspellings scanned the whole dictionary (with a sort per word)
-  once per learned word, per keystroke. Measured 29ms/call on a
-  desktop JVM with 200 learned words; now 0.33ms (~90x). Suspect
-  results cached, cheap rejects first, length-bucket scan.
-- Learned-data writes (dictionary/bigrams/clips) no longer
-  invalidate colors/config/flag caches every word; parsed
-  dictionary/learned-at/bigrams/blocked/emails cached instead of
-  re-split + copied per keystroke (learned-at was O(n^2)).
-- No per-keystroke field IPC for email fragment / calculator
-  (tracked locally, calculator gated to numeric typing), no regex
-  compiles in typing paths, weights only for real candidates.
-- Draw/touch: zero-alloc normal tap commit, primitive glide trail,
-  squared-distance hit test, cached density/upper-labels/suggestion
-  index, label fit reused during press animation, smaller anim
-  dirty rects, reused invalidate/watchdog/flush objects, buzz
-  effect cached.
-- Build is no longer debuggable (that disables runtime
-  optimizations on-device).
-- Installs over v0.18.8, same signer, settings/dictionary/emails
-  kept, no INTERNET permission. All 92 settings kept.
+- 3D keycaps by default: side walls, floor shadow, matte grain,
+  top sheen, sculpted dish shading. Caps sink into their base
+  when tapped. Hit targets never move.
+- 17 keycap profiles: OEM, Cherry, SA, DSA, XDA, KAT, MT3, ASA,
+  MDA, DSS, Low Profile, Choc, Flat, Pill, Round, Square,
+  Sculpted. Depth slider, matte toggle.
+- 22 color themes, each in Dark / Light / AMOLED, plus your
+  existing Sleek themes untouched ("back to my sleek theme").
+- 54 signature themes unlocked by typing: Sleek Points earn
+  1/key, early unlocks land fast, later ones grind. Points and
+  total keys typed shown in the studio. All on-device.
+- RGB backlight: 12 effects (Wave, Waterfall, Breathing,
+  Reactive, Ripple, Starlight, Rain, Fire, Rainbow Roll, Static,
+  Pulse Rows, Aurora), 24 colors, intensity slider. Ticker runs
+  only while the keyboard is visible.
+- 14 synthesized mechanical sounds (Mechanical, Magnetic,
+  Aluminum, Cushioned, Springy, Creamy Linear, Tactile Bump,
+  Clicky Blue, Thock, Typewriter, Membrane, Silent Red,
+  PBT Clack, Retro Beep). Space thocks lower/longer, enter
+  brighter, delete duller. No recordings, generated PCM.
+- Caps lock light on shift, animated staggered key entrance,
+  accent-key clusters (none / enter / enter+shift+delete /
+  all function + space), separate spacebar vibration strength.
+- Mechanical Studio card in Look & size > Theme, under themes.
+  96 settings, audit clean, no orphans/dupes.
+- Installs over v0.18.9, same signer, settings/dictionary/emails
+  kept, no INTERNET permission. MechToolsTest 711 checks; full
+  suite + static audits pass. Not device-tested: Cali verdict
+  on sink feel, RGB lag, sound levels.

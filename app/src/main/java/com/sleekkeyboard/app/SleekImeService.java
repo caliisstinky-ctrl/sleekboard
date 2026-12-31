@@ -360,11 +360,11 @@ public class SleekImeService extends InputMethodService {
         }
         refreshQuickPaste(false);
         Prefs.invalidateColors();
-        if (view != null) { view.cfgDirty = true; view.cancelTransientState(); }
+        if (view != null) { view.cfgDirty = true; view.shownAt = System.currentTimeMillis(); view.cancelTransientState(); }
         if (view != null) view.refresh();
     }
     @Override public void onWindowHidden() {
-        flushLearn();
+        flushLearn(); flushMechPoints();
         // No animation ticker, pressed key, glide or repeat may outlive
         // the window: that was idle battery drain plus a stale pressed
         // key waiting on the next open.
@@ -2050,20 +2050,63 @@ public class SleekImeService extends InputMethodService {
         if (imm != null) imm.showInputMethodPicker();
     }
     int buzzVer=-1; boolean buzzVibrate=true; float buzzVol=0.5f;
-    VibrationEffect buzzEffect=null;
+    VibrationEffect buzzEffect=null; VibrationEffect buzzSpaceEffect=null;
+    int mechPendingKeys=0;
+    final java.util.HashMap<Integer,android.media.AudioTrack> mechTracks=new java.util.HashMap<>();
+    void flushMechPoints(){
+        if(mechPendingKeys<=0)return;
+        try{int pts=Prefs.i(this,"mechPoints",0)+mechPendingKeys;
+            int tot=Prefs.i(this,"mechKeysTotal",0)+mechPendingKeys;
+            Prefs.sp(this).edit().putInt("mechPoints",pts)
+                .putInt("mechKeysTotal",tot).apply();
+        }catch(Throwable ignored){}
+        mechPendingKeys=0;
+    }
+    void playMechSound(String keyId){
+        try{
+            int kind="space".equals(keyId)?1:"enter".equals(keyId)?2
+                :"del".equals(keyId)?3:0;
+            int snd=MechTools.clampSound(Prefs.i(this,"mechSound",0));
+            int cacheKey=snd*4+kind;
+            android.media.AudioTrack tr=mechTracks.get(cacheKey);
+            if(tr==null){
+                short[] pcm=MechTools.synthSound(snd,kind,22050);
+                tr=new android.media.AudioTrack(
+                    android.media.AudioManager.STREAM_MUSIC,22050,
+                    android.media.AudioFormat.CHANNEL_OUT_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    pcm.length*2,android.media.AudioTrack.MODE_STATIC);
+                tr.write(pcm,0,pcm.length);
+                if(mechTracks.size()>24){for(android.media.AudioTrack old:mechTracks.values())try{old.release();}catch(Throwable ignored){}mechTracks.clear();}
+                mechTracks.put(cacheKey,tr);
+            }
+            tr.stop(); tr.reloadStaticData();
+            tr.setVolume(Math.max(0f,Math.min(1f,buzzVol)));
+            tr.play();
+        }catch(Throwable ignored){}
+    }
     void buzz() {
         if(buzzVer!=prefVersion){buzzVer=prefVersion;
             buzzVibrate=Prefs.vibrate(this);
             buzzVol=Math.max(0,Math.min(100,Prefs.i(this,"soundVolume",50)))/100f;
             buzzEffect=Build.VERSION.SDK_INT>=26
                 ?VibrationEffect.createOneShot(10,Math.max(1,Math.min(255,Prefs.i(this,"vibIntensity",120))))
+                :null;
+            buzzSpaceEffect=Build.VERSION.SDK_INT>=26
+                ?VibrationEffect.createOneShot(14,Math.max(1,Math.min(255,Prefs.i(this,"vibSpaceIntensity",170))))
                 :null;}
-        if(flag("patch_sound",false))try{if(cachedAudio!=null)cachedAudio.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, buzzVol);}catch(Exception ignored){}
+        mechPendingKeys++;
+        String buzzKey=view!=null&&view.pressed!=null?view.pressed.id:"";
+        if(flag("patch_sound",false)){
+            if(flag("patch_mech",true))playMechSound(buzzKey);
+            else try{if(cachedAudio!=null)cachedAudio.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, buzzVol);}catch(Exception ignored){}
+        }
         if (!buzzVibrate) return;
         try {
             Vibrator v = cachedVibrator;
             if (v == null) return;
-            if (buzzEffect != null) v.vibrate(buzzEffect);
+            if ("space".equals(buzzKey)&&buzzSpaceEffect!=null) v.vibrate(buzzSpaceEffect);
+            else if (buzzEffect != null) v.vibrate(buzzEffect);
             else v.vibrate(10);
         } catch (Exception ignored) {}
     }
@@ -2155,6 +2198,7 @@ public class SleekImeService extends InputMethodService {
         final Rect dirtyRect = new Rect();
         final Paint.FontMetrics fmReuse = new Paint.FontMetrics();
         final RectF scratch = new RectF(), scratch2 = new RectF();
+        final RectF mechRect = new RectF();
         final Path scratchPath = new Path();
         android.graphics.LinearGradient gradCache = null;
         int gradA = 0, gradB = 0; float gradW = 0;
@@ -2173,6 +2217,13 @@ public class SleekImeService extends InputMethodService {
         long cfgAnimDur = 110;
         boolean cfgUpperLabels = false, cfgHideAccents = false;
         boolean cfgBorders = false, cfg3d = false, cfgPopup = true;
+        boolean cfgMech = true, cfgRgb = true, cfgMatte = true;
+        boolean cfgCapsLight = true, cfgEntrance = true;
+        int cfgProfile = 0, cfgRgbEffect = 0, cfgRgbColor = 0xFFA86BFF;
+        int cfgRgbIntensity = 35, cfgMechAccent = 1;
+        float cfgDepthScale = 1f;
+        long shownAt = 0, lastPressAt = -1;
+        float lastPressX = -1, lastPressY = -1;
         boolean cfgRoundedPanel = true, cfgSpaceLogo = true;
         boolean cfgDevStats = false, cfgDevSafe = false;
         boolean cfgDevOvBounds = false, cfgDevOvAnim = false;
@@ -2210,6 +2261,23 @@ public class SleekImeService extends InputMethodService {
             cfgBorders = flag("patch_borders", false);
             cfgBorderWidth = Prefs.i(c, "borderWidth", 1);
             cfg3d = flag("patch_3d_keys", false);
+            cfgMech = flag("patch_mech", true);
+            cfgProfile = MechTools.clampProfile(Prefs.i(c, "mechProfile", 0));
+            cfgDepthScale = Math.max(30, Math.min(200,
+                Prefs.i(c, "mechDepth", 100))) / 100f;
+            cfgMatte = flag("patch_mech_matte", true);
+            cfgCapsLight = flag("patch_caps_light", true);
+            cfgEntrance = flag("patch_mech_entrance", true);
+            cfgRgb = flag("patch_rgb", true);
+            cfgRgbEffect = Math.max(0, Math.min(
+                MechTools.RGB_EFFECTS.length - 1, Prefs.i(c, "rgbEffect", 0)));
+            int rgbIdx = Math.max(0, Math.min(MechTools.RGB_COLORS.length - 1,
+                Prefs.i(c, "rgbColor", 1)));
+            cfgRgbColor = MechTools.RGB_COLORS[rgbIdx];
+            cfgRgbIntensity = Math.max(0, Math.min(100,
+                Prefs.i(c, "rgbIntensity", 35)));
+            cfgMechAccent = Math.max(0, Math.min(3,
+                Prefs.i(c, "mechAccentKeys", 1)));
             cfgPopup = flag("patch_popup", true);
             cfgRoundedPanel = flag("patch_rounded_panel", true);
             cfgSpaceLogo = flag("patch_space_logo", true);
@@ -2298,6 +2366,8 @@ public class SleekImeService extends InputMethodService {
                 a = new Anim(); a.id = k.id; anims.add(a);
             }
             a.label = k.label; a.cell.set(k.rect); a.toolbar = isTb;
+            lastPressAt = System.currentTimeMillis();
+            lastPressX = k.rect.centerX(); lastPressY = k.rect.centerY();
             a.start = System.currentTimeMillis(); a.release = 0;
             a.stepColor = AppearanceTools.paletteStepColor(cfgPalette, animStep);
             startAnimTicker();
@@ -2405,6 +2475,32 @@ public class SleekImeService extends InputMethodService {
             handler.removeCallbacks(pressedWatchdogRun);
             handler.postDelayed(pressedWatchdogRun, 500);
         }
+        // ---- RGB / entrance ticker (only while visible) ----
+        boolean rgbTickerOn = false;
+        final Runnable rgbTicker = new Runnable() {
+            public void run() {
+                rgbTickerOn = false;
+                if (!isShown()) return;
+                boolean entrance = cfgMech && cfgEntrance && shownAt > 0
+                    && System.currentTimeMillis() - shownAt < 700;
+                boolean rgb = cfgMech && cfgRgb
+                    && MechTools.rgbAnimated(cfgRgbEffect);
+                if (!entrance && !rgb) return;
+                invalidate();
+                rgbTickerOn = true;
+                handler.postDelayed(this, entrance ? 33 : 66);
+            }
+        };
+        void kickRgbTicker() {
+            if (rgbTickerOn || !isShown()) return;
+            boolean entrance = cfgMech && cfgEntrance && shownAt > 0
+                && System.currentTimeMillis() - shownAt < 700;
+            boolean rgb = cfgMech && cfgRgb
+                && MechTools.rgbAnimated(cfgRgbEffect);
+            if (!entrance && !rgb) return;
+            rgbTickerOn = true;
+            handler.postDelayed(rgbTicker, 33);
+        }
         // ---- animated spacebar preset ticker ----
         // One slow frame cycle, partial invalidate of the spacebar
         // rect only, stopped on hide/detach (cancelTransientState).
@@ -2457,6 +2553,7 @@ public class SleekImeService extends InputMethodService {
             gliding = false; glidePath = ""; glideCount = 0;
             extraPointers.clear(); pointerDownAt.clear(); pointerKeys.clear(); pendingTaps.clear();
             anims.clear(); animRunning = false; previewNear = true;
+            handler.removeCallbacks(rgbTicker); rgbTickerOn = false;
             android.view.Choreographer.getInstance()
                 .removeFrameCallback(animFrame);
             handler.removeCallbacksAndMessages(null);
@@ -3330,6 +3427,7 @@ public class SleekImeService extends InputMethodService {
             }
             int[] col = colCache;
             snapshotAnimConfig(col);
+            kickRgbTicker();
             boolean devStats = cfgDevStats;
             boolean devSafe = cfgDevSafe;
             if (devSafe) cfgAnimOn = false;
@@ -3641,6 +3739,103 @@ public class SleekImeService extends InputMethodService {
                     default: break;
                 }
             }
+            // ---- mechanical keycap (Brams-pattern redo, original) ----
+            // Base stays put, cap sinks into it: floor shadow, side
+            // walls, trapezoid top inset per profile, RGB backlight
+            // bleeding around the base. Hit rect never moves.
+            boolean mech = cfgMech && !isToolbar;
+            float mechCorner = corner;
+            if (mech) {
+                float[] prof = MechTools.PROFILES[cfgProfile];
+                mechCorner = Math.max(dp(2), Math.min(r.height() / 2f,
+                    corner * prof[2]));
+                float sinkProg = Math.max(prog, isPressed ? .9f : 0f);
+                float depth = dp(prof[0] * cfgDepthScale);
+                float sink = dp(MechTools.sinkDp(cfgProfile, sinkProg,
+                    cfgDepthScale));
+                // entrance: staggered rise-in on window show
+                float ent = cfgEntrance ? MechTools.entranceProgress(
+                    shownAt, System.currentTimeMillis(),
+                    (int) (k.rect.top / Math.max(1f, k.rect.height())),
+                    (int) (k.rect.left / Math.max(1f, k.rect.width()))) : 1f;
+                float entOff = (1f - AppearanceTools.easeOut(ent)) * dp(14);
+                RectF base = scratch2;
+                base.set(k.rect);
+                base.top += entOff; base.bottom += entOff;
+                // RGB backlight around the base
+                if (cfgRgb && cfgRgbIntensity > 0) {
+                    float vw = Math.max(1f, getWidth());
+                    float vh = Math.max(1f, getHeight());
+                    float dist = lastPressX < 0 ? 9f : (float) Math.hypot(
+                        (base.centerX() - lastPressX) / vw,
+                        (base.centerY() - lastPressY) / vh);
+                    int rgb = MechTools.rgbColor(cfgRgbEffect, cfgRgbColor,
+                        base.centerX() / vw, base.centerY() / vh,
+                        System.currentTimeMillis(),
+                        lastPressAt < 0 ? -1
+                            : System.currentTimeMillis() - lastPressAt,
+                        dist, cfgRgbIntensity);
+                    if (AppearanceTools.alphaOf(rgb) > 4) {
+                        p.setStyle(Paint.Style.FILL); p.setShader(null);
+                        for (int layer = 2; layer >= 1; layer--) {
+                            RectF g = mechRect; g.set(base);
+                            float grow = dp(2.5f * layer);
+                            g.inset(-grow, -grow);
+                            p.setColor(rgb);
+                            p.setAlpha(AppearanceTools.alphaOf(rgb) / (layer + 1));
+                            canvas.drawRoundRect(g, mechCorner + grow,
+                                mechCorner + grow, p);
+                        }
+                        p.setAlpha(255);
+                    }
+                }
+                int wallBase = AppearanceTools.blendOver(col[1],
+                    0xFF000000, 150);
+                // floor shadow
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFF000000);
+                p.setAlpha(AppearanceTools.luminance(col[0]) > .5 ? 70 : 130);
+                RectF sh = mechRect;
+                sh.set(base.left + dp(1), base.bottom - depth * .2f,
+                    base.right - dp(1), base.bottom + dp(2.5f));
+                canvas.drawRoundRect(sh, mechCorner, mechCorner, p);
+                p.setAlpha(255);
+                // side walls: left/right/bottom trapezoid faces
+                float insetX = base.width() * prof[1];
+                float insetY = base.height() * prof[1] * .8f;
+                float capTop = base.top + sink + entOff * 0f;
+                float capBottom = base.bottom - depth + sink;
+                int wallL = AppearanceTools.shade(wallBase, -.18f);
+                int wallR = AppearanceTools.shade(wallBase, -.38f);
+                int wallB = AppearanceTools.shade(wallBase, -.55f);
+                // bottom face
+                scratchPath.reset();
+                scratchPath.moveTo(base.left + insetX, capBottom);
+                scratchPath.lineTo(base.right - insetX, capBottom);
+                scratchPath.lineTo(base.right, base.bottom);
+                scratchPath.lineTo(base.left, base.bottom);
+                scratchPath.close();
+                p.setColor(wallB); canvas.drawPath(scratchPath, p);
+                // left face
+                scratchPath.reset();
+                scratchPath.moveTo(base.left, base.top);
+                scratchPath.lineTo(base.left + insetX, capTop + insetY);
+                scratchPath.lineTo(base.left + insetX, capBottom);
+                scratchPath.lineTo(base.left, base.bottom);
+                scratchPath.close();
+                p.setColor(wallL); canvas.drawPath(scratchPath, p);
+                // right face
+                scratchPath.reset();
+                scratchPath.moveTo(base.right, base.top);
+                scratchPath.lineTo(base.right - insetX, capTop + insetY);
+                scratchPath.lineTo(base.right - insetX, capBottom);
+                scratchPath.lineTo(base.right, base.bottom);
+                scratchPath.close();
+                p.setColor(wallR); canvas.drawPath(scratchPath, p);
+                // cap rect (what the fill + label draw into)
+                r.set(base.left + insetX, capTop + insetY * .4f,
+                    base.right - insetX, capBottom);
+            }
             // Underglow blooms UNDER the keycap, clipped to the key cell
             // plus a small margin so it never reads as a second key.
             if (prog > 0f && style == 17) {
@@ -3665,8 +3860,8 @@ public class SleekImeService extends InputMethodService {
             // Flat Gboard-style keys by default: no floor shadow, no
             // gloss. Extrusion only for the 3D press presets (19-22);
             // idle 3D keycaps = a thin colored bottom edge, nothing else.
-            boolean threeD = style >= 19;
-            if (cfg3d && !threeD && !isToolbar && prog == 0f) {
+            boolean threeD = style >= 19 && !mech;
+            if (cfg3d && !mech && !threeD && !isToolbar && prog == 0f) {
                 p.setStyle(Paint.Style.FILL); p.setShader(null);
                 p.setColor(AppearanceTools.blendOver(accent, col[1], 120));
                 p.setAlpha(255);
@@ -3724,6 +3919,23 @@ public class SleekImeService extends InputMethodService {
                         ? AppearanceTools.blendOver(col[1], col[0], 70)
                         : col[1]);
             int fill = baseFill;
+            if (mech && !isPressed) {
+                boolean accentCluster =
+                    cfgMechAccent == 1 && k.id.equals("enter")
+                    || cfgMechAccent == 2 && (k.id.equals("enter")
+                        || k.id.equals("shift") || k.id.equals("del"))
+                    || cfgMechAccent == 3 && (isFunctionKey
+                        || k.id.equals("enter") || k.id.equals("space"));
+                if (accentCluster) {
+                    fill = col[5];
+                    baseFill = fill;
+                } else if (!isFunctionKey) {
+                    // matte cap: slight top-light baked into fill
+                    fill = AppearanceTools.blendOver(0xFFFFFFFF, fill,
+                        AppearanceTools.luminance(fill) > .5 ? 10 : 22);
+                    baseFill = fill;
+                }
+            }
             int fillAlpha = AppearanceTools.alphaOf(baseFill);
             if (isAccentKey && !isPressed && prog == 0f) {
                 fill = AppearanceTools.blendOver(col[5], col[1], 55);
@@ -3751,7 +3963,8 @@ public class SleekImeService extends InputMethodService {
                 }
             }
             float keyCorner = k.id.equals("space")
-                    ? Math.min(r.height() / 2f, dp(20)) : corner;
+                    ? Math.min(r.height() / 2f, dp(20))
+                    : mech ? mechCorner : corner;
             p.setStyle(Paint.Style.FILL); p.setShader(null);
             if (isToolbar && k.id.startsWith("sugg:")) {
                 // Flat Gboard suggestion strip: text only, hairline
@@ -3824,6 +4037,48 @@ public class SleekImeService extends InputMethodService {
                 }
                 p.setAlpha(255); canvas.restore();
             }
+            if (mech && cfgMatte) {
+                canvas.save();
+                scratchPath.reset();
+                scratchPath.addRoundRect(r, keyCorner, keyCorner,
+                    Path.Direction.CW);
+                canvas.clipPath(scratchPath);
+                boolean lightCap = AppearanceTools.luminance(fill) > .5;
+                // top sheen + bottom shade = matte molded plastic
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFFFFFFFF); p.setAlpha(lightCap ? 26 : 20);
+                canvas.drawRect(r.left, r.top, r.right,
+                    r.top + r.height() * .32f, p);
+                p.setColor(0xFF000000); p.setAlpha(34);
+                canvas.drawRect(r.left, r.bottom - r.height() * .22f,
+                    r.right, r.bottom, p);
+                // deterministic grain
+                int seed = (k.label == null ? 7 : k.label.hashCode())
+                    ^ (int) k.rect.left * 31 ^ (int) k.rect.top;
+                p.setColor(lightCap ? 0xFF000000 : 0xFFFFFFFF);
+                for (int i = 0; i < 14; i++) {
+                    seed = seed * 1103515245 + 12345;
+                    float gx = r.left + ((seed >>> 8) % 1000) / 1000f * r.width();
+                    seed = seed * 1103515245 + 12345;
+                    float gy = r.top + ((seed >>> 8) % 1000) / 1000f * r.height();
+                    p.setAlpha(10 + ((seed >>> 20) % 14));
+                    canvas.drawCircle(gx, gy, dp(.7f), p);
+                }
+                // sculpted dish
+                float dish = MechTools.PROFILES[cfgProfile][3];
+                if (dish > .25f && r.width() > dp(22)) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1.1f));
+                    p.setColor(0xFF000000);
+                    p.setAlpha((int) (46 * dish));
+                    RectF d = mechRect; d.set(r);
+                    d.inset(r.width() * .16f, r.height() * .20f);
+                    canvas.drawOval(d, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                p.setAlpha(255);
+                canvas.restore();
+            }
             // Glow ring only on the pressed/animating key. Idle keys used
             // to all wear a halo plus a border, which read as a double
             // outline on every key.
@@ -3836,7 +4091,7 @@ public class SleekImeService extends InputMethodService {
                 p.setStrokeWidth(dp(0.8f) + halo * dp(1.2f));
                 p.setColor(accent);
                 p.setAlpha((int) Math.min(255, 90 + 120 * Math.min(1f, halo)));
-                canvas.drawRoundRect(r, corner, corner, p);
+                canvas.drawRoundRect(r, keyCorner, keyCorner, p);
                 p.setAlpha(255); p.setStyle(Paint.Style.FILL);
             } else if (!isToolbar && cfgBorders) {
                 // Border tint follows theme luminance so light themes do
@@ -3854,6 +4109,13 @@ public class SleekImeService extends InputMethodService {
             if (isPressed || prog > 0.25f)
                 labelColor = AppearanceTools.readableLabel(fill, labelColor);
             drawKeyLabel(canvas, k, r, col, isAccentKey, prog, labelColor);
+            if (mech && cfgCapsLight && k.id.equals("shift")) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(caps ? 0xFF2EE66B : shift ? col[5] : col[4]);
+                p.setAlpha(caps || shift ? 255 : 90);
+                canvas.drawCircle(r.left + dp(9), r.top + dp(9), dp(2.6f), p);
+                p.setAlpha(255);
+            }
             if ((k.id.equals("clip") || k.id.equals("hub")) && quickPasteValid()) {
                 p.setStyle(Paint.Style.FILL); p.setColor(0xFFFF5CA8); p.setAlpha(255);
                 canvas.drawCircle(r.right - dp(7), r.top + dp(7), dp(3), p);
