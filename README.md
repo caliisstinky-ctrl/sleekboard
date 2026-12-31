@@ -1,9 +1,20 @@
-# sleekboard v0.19.0
+# sleekboard v0.19.1
 yeah it's a keyboard. gboard vibes, my code tho. mechanical redo: 3d caps that sink, side walls, matte grain,
 rgb backlight, synthesized switch sounds. pink tiny accent.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.19.1 — rgb smooth fade + presets:
+- rgb smooth fade toggle (on default): per-key temporal fade +
+  5-layer glow falloff, effects melt instead of popping.
+  off = raw stepped rgb. 97 settings.
+- 12 one-tap presets in the studio (foxfire shrine, phantom
+  violet, sakura milk, retro terminal, cyber circuit, sunset
+  drift, glacier caps, ember forge, bubblegum pop, mono
+  office, aurora night, candy circuit): theme+mode+caps+rgb+
+  sound+accents+depth in one tap, original bundles.
+- installs over v0.19.0, same signer, settings kept, no internet.
 
 new in v0.19.0 — mechanical redo (brams patterns, my code):
 - 3d keycaps default: walls/shadow/matte/dish, sink on tap,

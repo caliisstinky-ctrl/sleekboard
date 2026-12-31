@@ -158,6 +158,36 @@ public final class MechTools {
         return new int[]{bg, key, special, 0xFFF5F0FF, 0xFFB0A6C9, accent};
     }
 
+    // ---- 12 one-tap presets (original Sleek bundles) ------------
+    // Each bundles a whole look: {theme, mode, profile, rgbEffect,
+    // rgbColorIdx, sound, accentKeys, depthPct}. Base themes only,
+    // so presets never bypass signature unlocks.
+    public static final String[] PRESET_NAMES = {
+        "Foxfire Shrine", "Phantom Violet", "Sakura Milk",
+        "Retro Terminal", "Cyber Circuit", "Sunset Drift",
+        "Glacier Caps", "Ember Forge", "Bubblegum Pop",
+        "Mono Office", "Aurora Night", "Candy Circuit"
+    };
+    public static final int[][] PRESETS = {
+        // theme,mode,profile,rgbFx,rgbColor,sound,accent,depth
+        {21,2,16,11,0,8,1,115},   // Foxfire Shrine: phantom pink amoled sculpted aurora thock
+        {2,2,0,0,1,0,1,100},     // Phantom Violet: violet amoled OEM wave
+        {17,1,7,2,0,5,2,90},     // Sakura Milk: peach light ASA breathing creamy
+        {13,0,11,9,5,13,0,70},   // Retro Terminal: forest choc static retro beep
+        {18,2,15,8,4,7,3,110},   // Cyber Circuit: cyan amoled square rainbow clicky
+        {9,0,6,0,9,4,2,120},     // Sunset Drift: coral MT3 wave springy
+        {15,1,3,1,3,1,1,85},     // Glacier Caps: ice light DSA waterfall magnetic
+        {0,0,2,7,10,6,3,130},    // Ember Forge: ember SA fire tactile
+        {5,1,13,5,12,3,2,95},    // Bubblegum Pop: pink light pill starlight cushioned
+        {20,1,12,9,22,11,0,60},  // Mono Office: mono light flat static silent
+        {3,2,14,11,4,9,1,105},   // Aurora Night: teal amoled round aurora membrane
+        {12,0,8,6,13,2,3,100},   // Candy Circuit: magenta MDA rain aluminum
+    };
+    public static int[] preset(int i) {
+        int n = Math.max(0, Math.min(PRESET_NAMES.length - 1, i));
+        return PRESETS[n].clone();
+    }
+
     // ---- RGB backlight: 12 effects, 24 colors -------------------
     public static final String[] RGB_EFFECTS = {
         "Wave", "Waterfall", "Breathing", "Reactive", "Ripple",
@@ -171,6 +201,34 @@ public final class MechTools {
         0xFF3D6BFF, 0xFF00B0FF, 0xFF1DE9B6, 0xFF76FF03, 0xFFFFEA00,
         0xFFFF9100, 0xFFFF3D00, 0xFFFFFFFF, 0xFFB388FF
     };
+    /**
+     * One temporal smooth-fade step for RGB: exponential approach
+     * toward target (tau ~90ms), so hard effect thresholds
+     * (starlight/rain/reactive cutoffs) melt instead of popping.
+     * dt<=0 holds, long gaps snap. Fading in from transparent
+     * borrows the target hue (no dark dip); fading out keeps the
+     * old hue while alpha falls.
+     */
+    public static int smoothRgb(int prev, int target, long dtMs) {
+        if (prev == target || dtMs > 400) return target;
+        if (dtMs <= 0) return prev;
+        float f = 1f - (float) Math.exp(-dtMs / 90f);
+        int pa = AppearanceTools.alphaOf(prev);
+        int ta = AppearanceTools.alphaOf(target);
+        int from = pa == 0 ? target : prev;
+        int to = ta == 0 ? prev : target;
+        int a = Math.round(pa + (ta - pa) * f);
+        if (a <= 2 && ta == 0) return 0;
+        int r = Math.round(((from >> 16) & 0xFF)
+            + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * f);
+        int g = Math.round(((from >> 8) & 0xFF)
+            + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * f);
+        int b = Math.round((from & 0xFF)
+            + ((to & 0xFF) - (from & 0xFF)) * f);
+        int out = (a << 24) | (r << 16) | (g << 8) | b;
+        // snap the last invisible step so tickers can stop
+        return Math.abs(a - ta) <= 2 && ta > 0 ? target : out;
+    }
     public static boolean rgbAnimated(int effect) {
         return effect != 3 && effect != 9; // reactive/static need no ticker
     }

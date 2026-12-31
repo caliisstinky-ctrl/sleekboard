@@ -2218,6 +2218,13 @@ public class SleekImeService extends InputMethodService {
         boolean cfgUpperLabels = false, cfgHideAccents = false;
         boolean cfgBorders = false, cfg3d = false, cfgPopup = true;
         boolean cfgMech = true, cfgRgb = true, cfgMatte = true;
+        boolean cfgRgbSmooth = true;
+        // Per-key displayed RGB for smooth fade (id -> ARGB + time).
+        final java.util.HashMap<String,Integer> rgbShown =
+            new java.util.HashMap<>();
+        final java.util.HashMap<String,Long> rgbShownAt =
+            new java.util.HashMap<>();
+        int rgbSig = 0;
         boolean cfgCapsLight = true, cfgEntrance = true;
         int cfgProfile = 0, cfgRgbEffect = 0, cfgRgbColor = 0xFFA86BFF;
         int cfgRgbIntensity = 35, cfgMechAccent = 1;
@@ -2269,6 +2276,7 @@ public class SleekImeService extends InputMethodService {
             cfgCapsLight = flag("patch_caps_light", true);
             cfgEntrance = flag("patch_mech_entrance", true);
             cfgRgb = flag("patch_rgb", true);
+            cfgRgbSmooth = flag("patch_rgb_smooth_fade", true);
             cfgRgbEffect = Math.max(0, Math.min(
                 MechTools.RGB_EFFECTS.length - 1, Prefs.i(c, "rgbEffect", 0)));
             int rgbIdx = Math.max(0, Math.min(MechTools.RGB_COLORS.length - 1,
@@ -2276,6 +2284,12 @@ public class SleekImeService extends InputMethodService {
             cfgRgbColor = MechTools.RGB_COLORS[rgbIdx];
             cfgRgbIntensity = Math.max(0, Math.min(100,
                 Prefs.i(c, "rgbIntensity", 35)));
+            int sig = (cfgRgb ? 1 : 0) | (cfgRgbSmooth ? 2 : 0)
+                | cfgRgbEffect << 2 | cfgRgbIntensity << 6
+                | cfgRgbColor;
+            if (sig != rgbSig) {
+                rgbSig = sig; rgbShown.clear(); rgbShownAt.clear();
+            }
             cfgMechAccent = Math.max(0, Math.min(3,
                 Prefs.i(c, "mechAccentKeys", 1)));
             cfgPopup = flag("patch_popup", true);
@@ -2484,19 +2498,28 @@ public class SleekImeService extends InputMethodService {
                 boolean entrance = cfgMech && cfgEntrance && shownAt > 0
                     && System.currentTimeMillis() - shownAt < 700;
                 boolean rgb = cfgMech && cfgRgb
-                    && MechTools.rgbAnimated(cfgRgbEffect);
+                    && (MechTools.rgbAnimated(cfgRgbEffect)
+                        || (cfgRgbSmooth && rgbFadeAlive()));
                 if (!entrance && !rgb) return;
                 invalidate();
                 rgbTickerOn = true;
-                handler.postDelayed(this, entrance ? 33 : 66);
+                handler.postDelayed(this,
+                    entrance || cfgRgbSmooth ? 33 : 66);
             }
         };
+        boolean rgbFadeAlive() {
+            for (Integer v : rgbShown.values())
+                if (v != null && AppearanceTools.alphaOf(v) > 4)
+                    return true;
+            return false;
+        }
         void kickRgbTicker() {
             if (rgbTickerOn || !isShown()) return;
             boolean entrance = cfgMech && cfgEntrance && shownAt > 0
                 && System.currentTimeMillis() - shownAt < 700;
             boolean rgb = cfgMech && cfgRgb
-                && MechTools.rgbAnimated(cfgRgbEffect);
+                && (MechTools.rgbAnimated(cfgRgbEffect)
+                    || (cfgRgbSmooth && rgbFadeAlive()));
             if (!entrance && !rgb) return;
             rgbTickerOn = true;
             handler.postDelayed(rgbTicker, 33);
@@ -2554,6 +2577,7 @@ public class SleekImeService extends InputMethodService {
             extraPointers.clear(); pointerDownAt.clear(); pointerKeys.clear(); pendingTaps.clear();
             anims.clear(); animRunning = false; previewNear = true;
             handler.removeCallbacks(rgbTicker); rgbTickerOn = false;
+            rgbShown.clear(); rgbShownAt.clear();
             android.view.Choreographer.getInstance()
                 .removeFrameCallback(animFrame);
             handler.removeCallbacksAndMessages(null);
@@ -3769,20 +3793,42 @@ public class SleekImeService extends InputMethodService {
                     float dist = lastPressX < 0 ? 9f : (float) Math.hypot(
                         (base.centerX() - lastPressX) / vw,
                         (base.centerY() - lastPressY) / vh);
+                    long nowMs = System.currentTimeMillis();
                     int rgb = MechTools.rgbColor(cfgRgbEffect, cfgRgbColor,
                         base.centerX() / vw, base.centerY() / vh,
-                        System.currentTimeMillis(),
-                        lastPressAt < 0 ? -1
-                            : System.currentTimeMillis() - lastPressAt,
+                        nowMs,
+                        lastPressAt < 0 ? -1 : nowMs - lastPressAt,
                         dist, cfgRgbIntensity);
+                    if (cfgRgbSmooth) {
+                        Integer prev = rgbShown.get(k.id);
+                        Long at = rgbShownAt.get(k.id);
+                        rgb = prev == null ? rgb : MechTools.smoothRgb(
+                            prev, rgb, at == null ? 33 : nowMs - at);
+                        if (rgb == 0) {
+                            rgbShown.remove(k.id);
+                            rgbShownAt.remove(k.id);
+                        } else {
+                            rgbShown.put(k.id, rgb);
+                            rgbShownAt.put(k.id, nowMs);
+                        }
+                    }
                     if (AppearanceTools.alphaOf(rgb) > 4) {
                         p.setStyle(Paint.Style.FILL); p.setShader(null);
-                        for (int layer = 2; layer >= 1; layer--) {
+                        // Smooth fade: 5 thin falloff layers melt the
+                        // glow edge; off = original 2 hard layers.
+                        int layers = cfgRgbSmooth ? 5 : 2;
+                        for (int layer = layers; layer >= 1; layer--) {
                             RectF g = mechRect; g.set(base);
-                            float grow = dp(2.5f * layer);
+                            float grow = dp((cfgRgbSmooth ? 1.4f : 2.5f)
+                                * layer);
                             g.inset(-grow, -grow);
                             p.setColor(rgb);
-                            p.setAlpha(AppearanceTools.alphaOf(rgb) / (layer + 1));
+                            float fall = cfgRgbSmooth
+                                ? (float) Math.pow(
+                                    1f - layer / (layers + 1f), 1.6f)
+                                : 1f / (layer + 1);
+                            p.setAlpha(Math.round(
+                                AppearanceTools.alphaOf(rgb) * fall));
                             canvas.drawRoundRect(g, mechCorner + grow,
                                 mechCorner + grow, p);
                         }

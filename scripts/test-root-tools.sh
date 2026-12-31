@@ -263,7 +263,7 @@ grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
 grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
 grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
 grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
-grep -q 'version-name 0.19.0' scripts/build-manual.sh || fail15 "version not bumped"
+grep -q 'version-name 0.19.1' scripts/build-manual.sh || fail15 "version not bumped"
 echo "ok - static audit: v0.18.9 deep perf pass"
 
 # --- v0.19.0 static audit: mechanical redo ---
@@ -277,3 +277,13 @@ grep -q 'patch_mech' "$MAIN" || fail16 "mech toggle missing"
 # no internet, ever
 grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml && fail16 "INTERNET permission appeared"
 echo "ok - static audit: v0.19.0 mechanical redo"
+
+# --- v0.19.1 static audit: rgb smooth fade ---
+fail17(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'smoothRgb' app/src/main/java/com/sleekkeyboard/app/MechTools.java || fail17 "smoothRgb missing"
+grep -q 'patch_rgb_smooth_fade' "$IME" || fail17 "smooth fade not wired in IME"
+grep -q 'patch_rgb_smooth_fade' "$MAIN" || fail17 "smooth fade toggle missing"
+grep -q 'rgbFadeAlive' "$IME" || fail17 "fade-out ticker missing"
+grep -q 'PRESET_NAMES' app/src/main/java/com/sleekkeyboard/app/MechTools.java || fail17 "presets missing"
+grep -q 'one-tap presets' "$MAIN" || fail17 "preset UI missing"
+echo "ok - static audit: v0.19.1 rgb smooth fade + presets"

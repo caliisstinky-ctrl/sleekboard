@@ -58,6 +58,7 @@ public class MainActivity extends Activity{
  {"Theme","Monet (Material You)","patch_monet","0","whole palette from your wallpaper colors, rides on any theme"},
  {"Theme","Mechanical Keycaps","patch_mech","1","3d caps with side walls + matte texture that sink when tapped. 17 profiles, studio below"},
  {"Theme","RGB Backlight","patch_rgb","1","12 gaming effects bleeding around the caps, 24 colors, studio below"},
+ {"Theme","RGB Smooth Fade","patch_rgb_smooth_fade","1","rgb colors and glow edges melt between frames instead of popping. off = raw stepped effects"},
  {"Theme","Caps Lock Light","patch_caps_light","1","little led on shift: accent = shift, green = caps lock"},
  {"Theme","Animated Key Entrance","patch_mech_entrance","1","keys rise in staggered when the keyboard opens"},
  {"Theme","3D Keycaps (old)","patch_3d_keys","0","colored extruded key depth even when idle, 3d presets press deeper"},
@@ -1125,6 +1126,7 @@ public class MainActivity extends Activity{
    new String[]{"none","enter only","enter + shift + delete","all function + space"},acc,col,
    ii->{Prefs.sp(this).edit().putInt("mechAccentKeys",ii).apply();build();}));
   c.addView(miniToggle("rgb backlight","patch_rgb",true,col));
+  c.addView(miniToggle("rgb smooth fade","patch_rgb_smooth_fade",true,col));
   int fx=Math.max(0,Math.min(MechTools.RGB_EFFECTS.length-1,Prefs.i(this,"rgbEffect",0)));
   c.addView(dropdown("rgbEffect","rgb effect (12)",MechTools.RGB_EFFECTS,fx,col,
    ii->{Prefs.sp(this).edit().putInt("rgbEffect",ii).putBoolean("patch_rgb",true).apply();
@@ -1174,6 +1176,33 @@ public class MainActivity extends Activity{
     b.setOnClickListener(v->{Prefs.sp(this).edit().putInt("mechPalette",ii)
      .putBoolean("patch_mech",true).apply();
      toast(MechTools.THEME_NAMES[ii]+" loaded");build();});
+    row.addView(b);}
+   c.addView(row);}
+  c.addView(body("one-tap presets — theme + caps + rgb + sound in one tap:",col));
+  for(int r0=0;r0<MechTools.PRESET_NAMES.length;r0+=2){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(6);row.setLayoutParams(rp);
+   for(int i=r0;i<Math.min(r0+2,MechTools.PRESET_NAMES.length);i++){final int ii=i;
+    int[] pr=MechTools.preset(ii);
+    int[] tp=MechTools.themePalette(pr[0],pr[1]);
+    Button b=new Button(this);
+    b.setText(MechTools.PRESET_NAMES[ii]);
+    b.setAllCaps(false);b.setTextSize(12);
+    b.setTypeface(Prefs.typeface(this,false));
+    b.setTextColor(AppearanceTools.readableLabel(tp[1],tp[3]));
+    b.setBackground(glass(tp[1],tp[5],16));
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(52),1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.setOnClickListener(v->{int[] q=MechTools.preset(ii);
+     Prefs.sp(this).edit().putInt("mechPalette",q[0])
+      .putInt("mechMode",q[1]).putInt("mechProfile",q[2])
+      .putInt("rgbEffect",q[3]).putInt("rgbColor",q[4])
+      .putInt("mechSound",q[5]).putInt("mechAccentKeys",q[6])
+      .putInt("mechDepth",q[7])
+      .putBoolean("patch_mech",true).putBoolean("patch_rgb",true)
+      .putBoolean("patch_rgb_smooth_fade",true)
+      .putBoolean("patch_sound",true).apply();
+     toast(MechTools.PRESET_NAMES[ii]+" preset loaded");build();});
     row.addView(b);}
    c.addView(row);}
   c.addView(body("signature themes — unlock by typing ("+points+" pts):",col));
@@ -1375,7 +1404,8 @@ public class MainActivity extends Activity{
     }
     c.addView(primary("re-read wallpaper colors",col,v->{Prefs.invalidateColors();build();}));
     break; }
-   case "patch_mech": case "patch_rgb": case "patch_caps_light":
+   case "patch_mech": case "patch_rgb": case "patch_rgb_smooth_fade":
+   case "patch_caps_light":
    case "patch_mech_entrance":
     c.addView(body("the whole mechanical studio — profiles, rgb, sounds, color + signature themes — is one card in this section, right under themes.",col));break;
    case "patch_sound": {

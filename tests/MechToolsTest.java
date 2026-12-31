@@ -45,6 +45,28 @@ public class MechToolsTest {
         ok(MechTools.unlockedCount(10_000_000) == MechTools.SIGNATURE_COUNT,
             "all unlock eventually");
 
+        ok(MechTools.PRESET_NAMES.length == 12, "12 presets");
+        java.util.HashSet<String> presetNames =
+            new java.util.HashSet<>();
+        for (int i = 0; i < MechTools.PRESET_NAMES.length; i++) {
+            ok(presetNames.add(MechTools.PRESET_NAMES[i]),
+                "preset name unique " + i);
+            int[] pr = MechTools.preset(i);
+            ok(pr.length == 8, "preset fields " + i);
+            ok(pr[0] >= 0 && pr[0] < MechTools.THEME_NAMES.length,
+                "preset theme base-only " + i);
+            ok(pr[1] >= 0 && pr[1] <= 2, "preset mode " + i);
+            ok(pr[2] >= 0 && pr[2] < MechTools.PROFILE_NAMES.length,
+                "preset profile " + i);
+            ok(pr[3] >= 0 && pr[3] < MechTools.RGB_EFFECTS.length,
+                "preset rgb effect " + i);
+            ok(pr[4] >= 0 && pr[4] < MechTools.RGB_COLORS.length,
+                "preset rgb color " + i);
+            ok(pr[5] >= 0 && pr[5] < MechTools.SOUND_NAMES.length,
+                "preset sound " + i);
+            ok(pr[6] >= 0 && pr[6] <= 3, "preset accent " + i);
+            ok(pr[7] >= 30 && pr[7] <= 200, "preset depth " + i);
+        }
         ok(MechTools.RGB_EFFECTS.length == 12, "12 rgb effects");
         ok(MechTools.RGB_COLORS.length == 24, "24 rgb colors");
         for (int e = 0; e < 12; e++) {
@@ -62,6 +84,31 @@ public class MechToolsTest {
         ok(!MechTools.rgbAnimated(3) && !MechTools.rgbAnimated(9),
             "reactive/static need no ticker");
         ok(MechTools.rgbAnimated(0), "wave animated");
+        // smooth fade: partial step, no overshoot, settles, hue kept
+        int faded = MechTools.smoothRgb(0, 0xFFA86BFF, 33);
+        ok(AppearanceTools.alphaOf(faded) > 40
+            && AppearanceTools.alphaOf(faded) < 200,
+            "smooth fade-in is gradual");
+        ok((faded & 0xFFFFFF) == 0xA86BFF,
+            "smooth fade-in borrows target hue");
+        int out = MechTools.smoothRgb(0xFFA86BFF, 0, 33);
+        ok(AppearanceTools.alphaOf(out) > 100
+            && AppearanceTools.alphaOf(out) < 255,
+            "smooth fade-out is gradual");
+        ok((out & 0xFFFFFF) == 0xA86BFF,
+            "smooth fade-out keeps hue");
+        int cur = 0;
+        for (int i = 0; i < 40; i++)
+            cur = MechTools.smoothRgb(cur, 0xFF00E5CC, 33);
+        ok(cur == 0xFF00E5CC, "smooth fade settles on target");
+        cur = 0xFF00E5CC;
+        for (int i = 0; i < 40 && cur != 0; i++)
+            cur = MechTools.smoothRgb(cur, 0, 33);
+        ok(cur == 0, "smooth fade-out reaches off");
+        ok(MechTools.smoothRgb(0xFF112233, 0xFF445566, 0)
+            == 0xFF112233, "smooth fade dt0 holds");
+        ok(MechTools.smoothRgb(0xFF112233, 0xFF445566, 9999)
+            == 0xFF445566, "smooth fade long gap snaps");
 
         ok(MechTools.SOUND_NAMES.length == 14, "14 sounds");
         for (int snd = 0; snd < 14; snd++) for (int kind = 0; kind < 4; kind++) {

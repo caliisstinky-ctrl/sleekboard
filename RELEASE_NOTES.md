@@ -1,3 +1,25 @@
+# SleekBoard v0.19.1 — release notes
+
+- RGB smooth fade (new toggle, on by default): backlight colors
+  now melt between frames instead of popping — per-key temporal
+  fade (~90ms) plus 5-layer spatial glow falloff, so hard effect
+  edges (starlight, rain, reactive/ripple cutoffs) fade out
+  smoothly. Ticker runs 33ms while fading, stops when settled.
+  Off = original raw stepped effects, 2 hard glow layers.
+  Toggle in Mechanical Studio + Theme settings
+  ("RGB Smooth Fade", 97 settings total).
+- 12 one-tap theme presets (original Sleek bundles, in the
+  Mechanical Studio): Foxfire Shrine, Phantom Violet, Sakura
+  Milk, Retro Terminal, Cyber Circuit, Sunset Drift, Glacier
+  Caps, Ember Forge, Bubblegum Pop, Mono Office, Aurora Night,
+  Candy Circuit. Each sets theme + mode + keycap profile + RGB
+  effect/color + switch sound + accent keys + cap depth in one
+  tap. Base themes only — signature unlocks are never bypassed.
+- Installs over v0.19.0, same signer, settings/dictionary/emails
+  kept, no INTERNET permission. MechToolsTest 840 checks; full
+  suite + static audits pass. Not device-tested: Cali verdict
+  on fade feel.
+
 # SleekBoard v0.19.0 — release notes
 
 Mechanical redo. Patterns researched from Brams Keyboard's public
