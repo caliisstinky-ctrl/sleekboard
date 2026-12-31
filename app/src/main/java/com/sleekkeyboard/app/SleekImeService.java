@@ -1,0 +1,4004 @@
+package com.sleekkeyboard.app;
+
+import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Matrix;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.content.SharedPreferences;
+import android.inputmethodservice.InputMethodService;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.graphics.Color;
+import android.provider.Settings;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InlineSuggestion;
+import android.view.inputmethod.InlineSuggestionsRequest;
+import android.view.inputmethod.InlineSuggestionsResponse;
+import android.text.InputType;
+import android.util.Size;
+import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.inline.InlineContentView;
+import android.widget.inline.InlinePresentationSpec;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * SleekBoard - original implementation, inspired by public ideas from
+ * Rboard themes (custom themes, Monet, blur/glass look) and Morphe Gboard
+ * patches (frosted glass, clipboard enhancements, toolbar editing buttons,
+ * key shape, vibration control). No Gboard code or assets used.
+ */
+public class SleekImeService extends InputMethodService {
+    static final int MODE_ALPHA = 0, MODE_SYM = 1, MODE_SYM2 = 2, MODE_EMOJI = 3, MODE_CLIP = 4, MODE_NUMPAD = 5, MODE_KAOMOJI = 6, MODE_HUB = 7;
+    int mode = MODE_ALPHA;
+    boolean shift = false, caps = false;
+    String currentWord = "";
+    KbView view;
+    LinearLayout rootView, inlineRow;
+    HorizontalScrollView inlineScroll;
+    String prevWord = "", lastCorrected = null, lastOriginal = null, suppressWord = null, lastEnding = " ";
+    boolean sentenceStart = true;
+    // quick paste: most recent copy, offered as a chip in the top bar
+    String quickPasteText = null, lastSeenClip = null, quickPasteDismissed = null;
+    long quickPasteAt = 0; long lastSpaceAt=0; boolean lastWasCorrection=false;
+    int inlineGen = 0;
+    String lastEditorKey = "";
+    final Handler mainHandler = new Handler(Looper.getMainLooper());
+    List<String> suggCache = null;
+    String suggCacheStamp = "";
+    SpeechRecognizer recognizer;
+    ClipboardManager clipboard;
+    ClipboardManager.OnPrimaryClipChangedListener clipListener;
+    // Dev diagnostics snapshot (written only when dev stats are on).
+    static volatile long devDraws = 0, devTickerInvalidates = 0;
+    static volatile float devFrameMs = 0, devWorstMs = 0;
+    static volatile int devActiveAnims = 0, devInlineChips = 0;
+    static volatile String devLastKey = "", devGeometry = "", devTyping = "";
+    static volatile String devClipState = "", devImeColors = "";
+    static volatile String devNavState = "";
+    SharedPreferences.OnSharedPreferenceChangeListener prefListener;
+    // Appearance/layout keys only: typing writes (dictionary, clips,
+    // bigrams) must never trigger a keyboard rebuild mid-word.
+    static boolean appearanceOrLayoutKey(String k) {
+        return k != null && ((k.startsWith("dev_") && !k.equals("devErrorLog"))
+                || AppearanceTools.isAppearanceKey(k)
+                || AppearanceTools.isPositionKey(k)
+                || k.equals("patch_popup") || k.equals("patch_hide_accents")
+                || k.equals("patch_voice_compact") || k.equals("patch_clip_enhance")
+                || k.equals("patch_emoji") || k.equals("patch_voice")
+                || k.equals("patch_snippets") || k.equals("patch_backup")
+                || k.equals("patch_clip_toolbar") || k.equals("patch_toolbar_menu")
+                || k.equals("toolbarStyle") || k.equals("hubPosition")
+                || k.equals("patch_hub_toolbar") || k.equals("emojiTone"));
+    }
+
+    static final String[] DICT = ("the of and a to in is you that it he was for on are as with his they I at be this have from or one had by word but not what all were we when your can said there use an each which she do how their if will up other about out many then them these so some her would make like him into time has look two more write go see number no way could people my than first water been call who oil its now find long down day did get come made may part over new sound take only little work know place year live me back give most very after thing our just name good sentence man think say great where help through much before line right too mean old any same tell boy follow came want show also around form three small set put end does another large must big even such because turn here why ask went men read need land different home us move try kind hand picture again change off play spell air away animal house point page letter mother answer found study still learn should world high every near add food between own below country plant last school father keep tree never start city earth eye light thought head under story saw left few while along might close something seem next hard open example begin life always those both paper together got group often run hello thanks please yes yeah okay sorry love like good morning night today tomorrow yesterday really gonna wanna gotta dude bro lol lmao nice cool awesome sick fire pink purple keyboard phone android google message text call home work money food hungry tired sleep game play win lose team friend family happy sad angry funny crazy wild sleek phantom drift car garage don't can't won't isn't didn't couldn't shouldn't wouldn't haven't hasn't i'm i've i'll i'd you're you've you'll you'd he's she's it's we're we've we'll they're they've that's what's there's here's let's ain't "
+        + "about above across after again against all almost alone along already also although always among another answer any anyone anything around ask asked away back because become been before began behind below between book both brought call came cannot car cat catch caught center certain change city class clear close cold come company complete contain course cover cut dark day decide deep develop different dog door down draw dry during each early earth eat edge enough even ever every example face fact fall family far farm fast father feel feet few field fig file final find fine finger fire first fish five fly follow food foot form found four fraction free friend front full game garden gas gather general get girl give glad glass go gold gone good govern grass great green ground group grow guess gun hair half hand happen happy hard has hat have head hear heart heat heavy held help her here high hill him his history hit hold hole home horse hot hour house how huge human hundred hunt hurry ice idea inch include indicate industry insect instrument interest invent iron island it job join joy jump just keep key kill kind king knew known lady lake land language large last late laugh law lay lead learn leave led left leg length less let letter level lie life lift light like line list listen little live locate log lone long look lost lot love low machine made main major make man many map mark market master matter may me mean measure meet melody member men middle might mile milk mind minute miss modern molecule moment money month moon more morning most mother motion mount mouth move much multiply must my name nation natural near necessary need neighbor never new next night no north note nothing notice noun now number numeral object observe occur ocean of off offer office often oh oil old on once one only open operate opposite or organ original other our out over own oxygen page pair paper paragraph parent park part particular party pass pattern pay people per perhaps period person phrase pick picture piece pitch place plain plan plane planet play please plural poem point poor popular port pose possible pound power practice prepare present press pretty print probable problem process produce product proper property protect prove pull push put quart question quick quiet quite quotient race radio rail rain raise ran range rather reach read ready real reason receive record red region remember repeat reply represent rest result rich ride right ring rise river road rock roll room root rope rose round row rub rule run safe said sail same sand sat save saw say scale school science score sea search season seat second section segment select self sell send sense sent separate serve set settle seven several shall shape share sharp she sheet shell shine ship shoe shop short should shout show side sight sign silent silver similar simple since sing sister sit six size skill skin sleep slip slow small smell smile snow so soft soil soldier solution some son song soon sound south space speak special speed spell spend spot spread spring square stand star state station stay steam steel step stick still stone stood stop store story straight strange stream street string strong student study subject substance subtract success such sudden suffix sugar suggest suit summer sun supply support surface symbol system table tail take talk tall teach team tell temperature ten term test than thank that the their them then there these they thick thin thing think third this those though thought thousand three through throw thus tie time tiny tire to together told tone too took top total touch toward town track trade train travel tree triangle trip trouble truck true try tube turn two type under unit until up us use usual valley value various verb very view village visit voice vowel wait walk wall want war warm wash watch water wave way we wear weather week weight well went were west wet wheel when where which while white who whole whose why wide wife wild will win window wing winter wire wish with woman women wonder wood word work world would write written wrong yard year yellow yes yet you young your you're "
+        + "actually literally basically honestly seriously probably definitely maybe really very just like well right okay yeah yes no not never always sometimes often today tonight tomorrow yesterday morning afternoon evening night week weekend month year time day hour minute second phone text message call email app game music video photo picture camera money cash card bank store shop food coffee water beer pizza burger taco breakfast lunch dinner hungry tired sleep awake work job home house room door key car bus train road street city town park beach mountain river lake dog cat bird fish horse animal friend family mom dad sister brother baby kid people person man woman girl boy guy dude bro love happy sad angry mad scared tired sick hurt pain head heart body hand foot eye ear mouth hair face clothes shirt pants shoes hat jacket phone computer keyboard screen battery charger wifi internet password account login user name address number price free cheap expensive good bad great awesome amazing cool nice sweet sick fire lit dope gucci sleek phantom violet pink purple black white red blue green yellow orange "
+        + "am an as at be by do go hi if in is it me my no of oh ok on or so to up us we get got let put set run try ask end far few fun guy hot job kid law lot low mad man mom dad new now old one our out own pay say see sit six ten top two use war way who why win add age ago air art bad bag bar bed big bit box boy bus buy cup cut day die "
+        + "going getting making taking looking seeing feeling needing saying trying using running bringing coming doing having being working playing watching reading writing driving living loving moving leaving becoming happening following stopping shopping planning hoping dancing closing opening starting waiting talking walking thinking knowing showing giving telling calling helping turning pointing putting sitting standing meeting paying learning changing leading understanding watching following speaking creating allowing adding spending growing opening walking winning teaching offering remembering considering appearing buying serving dying sending building staying falling cutting reaching killing remaining "
+        + "things stuff kind sort part place point question problem fact case system program example business issue side head hour game line end member pay law meet city almost include continue later real much provide service important away until power often yet political among ever stand bad lose however almost include continue "
+        + "hey bye thanks please sorry hello morning tonight weekend birthday dinner lunch breakfast coffee really actually literally basically honestly seriously probably definitely maybe always sometimes often never ever already still just even also back down over under again once here there where when what which while about after before between through during without within along across behind beyond plus except around among "
+        + "yeah yep nope nah gonna wanna gotta kinda sorta dunno lemme gimme gotcha dude bro lol omg wow yay oops hmm huh shh "
+        + "sleekboard launcher keyboard phone android google message texting calling gaming drifting garage phantom violet "
+        + "bring spelling experience immediately restaurant calendar disappear existence maintenance possession preference rhythm tendency vacuum wherever occasion relevant speech truly believe embarrass accommodate millennium questionnaire government environment knowledge library public language finally basically actually probably usually especially collectible conscious drumming independent liaison noticeable repetition succeed supersede vegetarian vigilance yield harass jewelry judgment maneuver misspell pavilion perseverance playwright pronunciation recommended resistance similar successful tattoo receive address separate definitely friend tomorrow yesterday really happened occurred until within coming writing window hungry problem "+
+        "about above across after again against all almost alone along already also although always among another answer any anyone anything around ask asked away back because become been before began behind below between book both brought call came cannot car cat catch caught center certain change city class clear close cold come company complete contain course cover cut dark day decide deep develop different dog door down draw dry during each early earth eat edge enough even ever every example face fact fall family far farm fast father feel feet few field fig file final find fine finger fire first fish five fly follow food foot form found four fraction free friend front full game garden gas gather general get girl give glad glass go gold gone good govern grass great green ground group grow guess gun hair half hand happen happy hard has hat have head hear heart heat heavy held help her here high hill him his history hit hold hole home horse hot hour house how huge human hundred hunt hurry ice idea inch include indicate industry insect instrument interest invent iron island it job join joy jump just keep key kill kind king knew known lady lake land language large last late laugh law lay lead learn leave led left leg length less let letter level lie life lift light like line list listen little live locate log lone long look lost lot love low machine made main major make man many map mark market master matter may me mean measure meet melody member men middle might mile milk mind minute miss modern molecule moment money month moon more morning most mother motion mount mouth move much multiply must my name nation natural near necessary need neighbor never new next night no north note nothing notice noun now number numeral object observe occur ocean of off offer office often oh oil old on once one only open operate opposite or organ original other our out over own oxygen page pair paper paragraph parent park part particular party pass pattern pay people per perhaps period person phrase pick picture piece pitch place plain plan plane planet play please plural poem point poor popular port pose possible pound power practice prepare present press pretty print probable problem process produce product proper property protect prove pull push put quart question quick quiet quite quotient race radio rail rain raise ran range rather reach read ready real reason receive record red region remember repeat reply represent rest result rich ride right ring rise river road rock roll room root rope rose round row rub rule run safe said sail same sand sat save saw say scale school science score sea search season seat second section segment select self sell send sense sent separate serve set settle seven several shall shape share sharp she sheet shell shine ship shoe shop short should shout show side sight sign silent silver similar simple since sing sister sit six size skill skin sleep slip slow small smell smile snow so soft soil soldier solution some son song soon sound south space speak special speed spell spend spot spread spring square stand star state station stay steam steel step stick still stone stood stop store story straight strange stream street string strong student study subject substance subtract success such sudden suffix sugar suggest suit summer sun supply support surface symbol system table tail take talk tall teach team tell temperature ten term test than thank that the their them then there these they thick thin thing think third this those though thought thousand three through throw thus tie time tiny tire to together told tone too took top total touch toward town track trade train travel tree triangle trip trouble truck true try tube turn two type under unit until up us use usual valley value various verb very view village visit voice vowel wait walk wall want war warm wash watch water wave way we wear weather week weight well went were west wet wheel when where which while white who whole whose why wide wife wild will win window wing winter wire wish with woman women wonder wood word work world would write written wrong yard year yellow yes yet you young your youre brother sister mother father friend friends family people person someone anyone everyone nobody somebody anybody everybody something anything everything nothing somewhere anywhere everywhere nowhere somehow anyhow anyway however therefore meanwhile otherwise instead besides finally recently currently probably definitely certainly maybe perhaps almost already always sometimes often never really actually basically literally honestly seriously hopefully luckily unfortunately suddenly immediately eventually finally").split(" ");
+
+    @Override public void onCreate() {
+        super.onCreate();
+        clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipListener = new ClipboardManager.OnPrimaryClipChangedListener() {
+            @Override public void onPrimaryClipChanged() {
+                saveClip();
+                refreshQuickPaste(true);
+                if (view != null) view.refresh();
+            }
+        };
+        try { clipboard.addPrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
+        pruneClipsNow(); // retention/count rules apply from startup
+        // Theme/animation/position changes made in the app apply to the
+        // live keyboard immediately, with no stale colors and no need to
+        // reopen it. Only appearance/layout keys refresh; position prefs
+        // themselves are never rewritten by an appearance change.
+        prefListener = (sp, key) -> {
+            if (!appearanceOrLayoutKey(key)) return;
+            if (rootView != null) rootView.setBackgroundColor(Prefs.colors(this)[0]);
+            applyNavWindowStyle();
+            if (view != null) view.refresh();
+        };
+        try { Prefs.sp(this).registerOnSharedPreferenceChangeListener(prefListener); }
+        catch (Exception ignored) {}
+    }
+
+    @Override public void onDestroy() {
+        try { if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
+        try { if (recognizer != null) recognizer.destroy(); } catch (Exception ignored) {}
+        try { if (prefListener != null)
+            Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(prefListener); }
+        catch (Exception ignored) {}
+        super.onDestroy();
+    }
+
+    @Override public View onCreateInputView() {
+        view = new KbView(this);
+        rootView = new LinearLayout(this);
+        rootView.setOrientation(LinearLayout.VERTICAL);
+        rootView.setBackgroundColor(Prefs.colors(this)[0]);
+        inlineRow = new LinearLayout(this);
+        inlineRow.setOrientation(LinearLayout.HORIZONTAL);
+        inlineRow.setPadding(dpPx(6), dpPx(4), dpPx(6), dpPx(4));
+        inlineScroll = new HorizontalScrollView(this);
+        inlineScroll.setHorizontalScrollBarEnabled(false);
+        inlineScroll.addView(inlineRow);
+        inlineScroll.setVisibility(View.GONE);
+        rootView.addView(inlineScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dpPx(52)));
+        rootView.addView(view, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Single inset layer: the IME window extends behind the
+        // navigation area (panel paints to the physical bottom, no
+        // empty gap in gesture mode) and KbView reserves exactly one
+        // nav strip below the bottom row. Nothing else pads for nav.
+        rootView.setOnApplyWindowInsetsListener((v, insets) -> {
+            handleNavInsets(insets);
+            return WindowInsets.CONSUMED;
+        });
+        applyNavWindowStyle();
+        rootView.post(() -> {
+            try { rootView.requestApplyInsets(); } catch (Throwable ignored) {}
+        });
+        return rootView;
+    }
+    int dpPx(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    // ---- navigation mode / bottom-edge adaptation (v0.15.3) ----
+    // Gesture nav: panel flush to the bottom, minimal safe strip under
+    // the spacebar. Button nav: exact button-bar reserve. Detection is
+    // WindowInsets-first (tappableElement) with the AOSP
+    // Settings.Secure navigation_mode fallback. See NavTools.
+    int navSettingMode() {
+        try {
+            return Settings.Secure.getInt(getContentResolver(),
+                    "navigation_mode", NavTools.SETTING_UNKNOWN);
+        } catch (Throwable ignored) {
+            return NavTools.SETTING_UNKNOWN;
+        }
+    }
+
+    void applyNavWindowStyle() {
+        try {
+            Window w = getWindow() != null ? getWindow().getWindow() : null;
+            if (w == null) return;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= 29)
+                w.setNavigationBarContrastEnforced(false);
+            if (Build.VERSION.SDK_INT >= 30)
+                w.setDecorFitsSystemWindows(false);
+            if (rootView != null) {
+                int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                // Dark nav icons on light themes, light icons on dark.
+                if (AppearanceTools.luminance(Prefs.colors(this)[0]) > 0.5)
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                rootView.setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void handleNavInsets(WindowInsets insets) {
+        if (insets == null) return;
+        try {
+            int[] nav = new int[4], tap = new int[4], sys = new int[4];
+            int[] man = new int[4], cut = new int[4];
+            if (Build.VERSION.SDK_INT >= 30) {
+                copyInsets(insets.getInsets(WindowInsets.Type.navigationBars()), nav);
+                copyInsets(insets.getInsets(WindowInsets.Type.tappableElement()), tap);
+                copyInsets(insets.getInsets(WindowInsets.Type.systemGestures()), sys);
+                copyInsets(insets.getInsets(
+                        WindowInsets.Type.mandatorySystemGestures()), man);
+                copyInsets(insets.getInsets(WindowInsets.Type.displayCutout()), cut);
+            } else {
+                // API 26-29: no typed insets. System window bottom is
+                // the nav overlap; classification leans on the
+                // navigation_mode setting fallback.
+                nav[0] = Math.max(0, insets.getSystemWindowInsetLeft());
+                nav[1] = Math.max(0, insets.getSystemWindowInsetTop());
+                nav[2] = Math.max(0, insets.getSystemWindowInsetRight());
+                nav[3] = Math.max(0, insets.getSystemWindowInsetBottom());
+                if (insets.getDisplayCutout() != null) {
+                    cut[0] = Math.max(0, insets.getDisplayCutout().getSafeInsetLeft());
+                    cut[1] = Math.max(0, insets.getDisplayCutout().getSafeInsetTop());
+                    cut[2] = Math.max(0, insets.getDisplayCutout().getSafeInsetRight());
+                    cut[3] = Math.max(0, insets.getDisplayCutout().getSafeInsetBottom());
+                }
+            }
+            NavTools.Snapshot snap = new NavTools.Snapshot(nav, tap, sys, man,
+                    cut, navSettingMode(), "ime", System.currentTimeMillis());
+            NavTools.Snapshot prev = NavTools.lastSnapshot;
+            NavTools.lastSnapshot = snap;
+            int override = Prefs.i(this, "navModeOverride", 0);
+            float density = getResources().getDisplayMetrics().density;
+            devNavState = navStateText(snap, override, density);
+            boolean changed = prev == null || !snap.sameInsets(prev);
+            if (changed && view != null) view.refresh();
+        } catch (Throwable ignored) {}
+    }
+
+    static void copyInsets(android.graphics.Insets in, int[] out) {
+        if (in == null) return;
+        out[0] = Math.max(0, in.left);
+        out[1] = Math.max(0, in.top);
+        out[2] = Math.max(0, in.right);
+        out[3] = Math.max(0, in.bottom);
+    }
+
+    static String insetText(int[] v) {
+        return v[0] + "," + v[1] + "," + v[2] + "," + v[3];
+    }
+
+    String navStateText(NavTools.Snapshot snap, int override, float density) {
+        int detected = snap.detectedMode();
+        int effective = NavTools.effectiveMode(detected, override);
+        int reserve = NavTools.bottomReservePx(snap, override, density);
+        int userBottom = dpPx(Math.max(0, Prefs.bottom(this)));
+        int lift = flag("patch_floating", false)
+                ? dpPx(Math.max(0, Prefs.i(this, "floatLift", 24))) : 0;
+        return "detected=" + NavTools.modeName(detected)
+                + " override=" + NavTools.overrideName(override)
+                + " effective=" + NavTools.modeName(effective)
+                + " source=" + snap.source
+                + " settingMode=" + snap.settingMode
+                + "\nnavBars(L,T,R,B)=" + insetText(snap.navBars)
+                + " tappable=" + insetText(snap.tappable)
+                + "\nsystemGestures=" + insetText(snap.systemGestures)
+                + " mandatory=" + insetText(snap.mandatoryGestures)
+                + " cutout=" + insetText(snap.cutout)
+                + "\nnavReserve=" + reserve + "px ("
+                + Math.round(reserve / Math.max(1f, density)) + "dp)"
+                + " userBottom=" + userBottom + "px"
+                + " floatLift=" + lift + "px"
+                + " effectiveBottomPad=" + (reserve + userBottom + lift) + "px";
+    }
+
+    @Override public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyNavWindowStyle();
+        if (rootView != null) {
+            try { rootView.requestApplyInsets(); } catch (Throwable ignored) {}
+        }
+        // Rotation mid-press: old key objects/rects are stale; drop
+        // pressed/preview instead of drawing it at old coordinates.
+        if (view != null) view.cancelTransientState();
+        if (view != null) view.refresh();
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        applyNavWindowStyle();
+        if (rootView != null) {
+            try { rootView.requestApplyInsets(); } catch (Throwable ignored) {}
+        }
+        refreshQuickPaste(false);
+        if (view != null) view.cancelTransientState();
+        if (view != null) view.refresh();
+    }
+    @Override public void onWindowHidden() {
+        // No animation ticker, pressed key, glide or repeat may outlive
+        // the window: that was idle battery drain plus a stale pressed
+        // key waiting on the next open.
+        if (view != null) view.cancelTransientState();
+        super.onWindowHidden();
+    }
+    @Override public void onFinishInputView(boolean finishingInput) {
+        if (view != null) view.cancelTransientState();
+        if (finishingInput) { clearInline(); lastEditorKey = ""; }
+        super.onFinishInputView(finishingInput);
+    }
+    @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd,
+            int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                candidatesStart, candidatesEnd);
+        // Tapping elsewhere in the text (or an autofill/paste landing) must
+        // resync the word we think is being typed, or suggestions and
+        // autocorrect act on a stale word and delete the wrong characters.
+        if (candidatesStart == -1 && newSelStart == newSelEnd) {
+            syncFromField();
+            if (view != null) view.invalidate();
+        }
+    }
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        mode = MODE_ALPHA; caps = false; currentWord = ""; prevWord = "";
+        if (view != null) {
+            view.hubSearchTarget = -1; view.snippetStage = -1;
+            view.hubQuery = ""; view.hubClipSettings = false;
+        }
+        lastCorrected = null; lastOriginal = null; suppressWord = null;
+        sentenceStart = true;
+        // Keep autofill chips when the same field restarts (rotation/refocus);
+        // the platform does not always resend them. Clear on a field change.
+        String editorKey = info == null ? "" : (info.packageName + ":" + info.fieldId + ":" + info.inputType);
+        if (!editorKey.equals(lastEditorKey)) clearInline();
+        lastEditorKey = editorKey;
+        shift = false;
+        syncFromField();
+        pruneClipsNow();
+        if (!sensitiveField()) saveClip();
+        refreshQuickPaste(false);
+        if (rootView != null) rootView.setBackgroundColor(Prefs.colors(this)[0]);
+        if (view != null) view.refresh();
+    }
+    // Rebuild currentWord/prevWord/sentenceStart from the text before the
+    // cursor. This is the single source of truth after taps, deletes,
+    // pastes, autofill, and cursor moves.
+    void syncFromField() {
+        try {
+            InputConnection c = ic();
+            CharSequence before = c != null ? c.getTextBeforeCursor(96, 0) : null;
+            if (before == null || before.length() == 0) {
+                currentWord = ""; prevWord = ""; sentenceStart = true;
+                if (flag("patch_autocap", true) && !sensitiveField()) shift = true;
+                return;
+            }
+            String b = before.toString().replace('\u2019', '\'');
+            int i = b.length();
+            while (i > 0 && (Character.isLetter(b.charAt(i - 1)) || b.charAt(i - 1) == '\'')) i--;
+            String head = b.substring(0, i);
+            String headTrim = head.trim();
+            if (i < b.length() && (i == 0 || !Character.isDigit(b.charAt(i - 1)))) {
+                currentWord = b.substring(i).toLowerCase();
+                String[] parts = headTrim.toLowerCase().split("[^a-z']+");
+                prevWord = parts.length > 0 && !parts[parts.length - 1].isEmpty()
+                        ? parts[parts.length - 1] : "";
+                sentenceStart = headTrim.isEmpty() || headTrim.endsWith(".")
+                        || headTrim.endsWith("!") || headTrim.endsWith("?");
+            } else {
+                currentWord = "";
+                String t = b.trim();
+                String[] parts = t.toLowerCase().split("[^a-z']+");
+                prevWord = parts.length > 0 ? parts[parts.length - 1] : "";
+                sentenceStart = t.isEmpty() || t.endsWith(".") || t.endsWith("!") || t.endsWith("?");
+                if (sentenceStart && flag("patch_autocap", true) && !sensitiveField()) shift = true;
+            }
+        } catch (Exception ignored) {}
+    }
+    void syncSoon() {
+        mainHandler.postDelayed(() -> { syncFromField(); if (view != null) view.invalidate(); }, 40);
+    }
+
+    // ---------- password managers: inline autofill (Android 11+) ----------
+    // Chips are rendered by the system/password manager (InlineContentView);
+    // SleekBoard never sees the credential values. Turning the toggle off
+    // returns null here, so Android falls back to the classic autofill menu.
+    boolean autofillInlineOn() {
+        return Build.VERSION.SDK_INT >= 30 && flag("patch_autofill_inline", true);
+    }
+    Bundle inlineStyles() {
+        // AndroidX inline-UI v1 style bundle (default style), encoded by hand
+        // so no AndroidX dependency is needed. Extra keys are ignored.
+        Bundle styles = new Bundle();
+        String v1 = "androidx.autofill.inline.ui.version:v1";
+        styles.putBundle(v1, new Bundle());
+        ArrayList<String> versions = new ArrayList<>();
+        versions.add(v1);
+        styles.putStringArrayList("androidx.autofill.inline.VersionUtils.KEY_SUPPORTED_VERSIONS", versions);
+        return styles;
+    }
+    @Override public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(Bundle uiExtras) {
+        if (!autofillInlineOn()) return null;
+        try {
+            // If the platform says which inline UI versions it supports and
+            // v1 is not among them, decline so Android uses the classic
+            // autofill menu instead of a request no provider can fill.
+            if (uiExtras != null) {
+                java.util.ArrayList<String> supported = uiExtras.getStringArrayList(
+                        "androidx.autofill.inline.VersionUtils.KEY_SUPPORTED_VERSIONS");
+                if (supported != null && !supported.isEmpty()
+                        && !supported.contains("androidx.autofill.inline.ui.version:v1"))
+                    return null;
+            }
+            List<InlinePresentationSpec> specs = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                specs.add(new InlinePresentationSpec.Builder(
+                        new Size(dpPx(i == 0 ? 48 : 64), dpPx(36)),
+                        new Size(dpPx(280), dpPx(44)))
+                        .setStyle(inlineStyles()).build());
+            }
+            InlinePresentationSpec tooltip = new InlinePresentationSpec.Builder(
+                    new Size(dpPx(64), dpPx(36)), new Size(dpPx(280), dpPx(44)))
+                    .setStyle(inlineStyles()).build();
+            return new InlineSuggestionsRequest.Builder(specs)
+                    .setMaxSuggestionCount(5)
+                    .setInlineTooltipPresentationSpec(tooltip)
+                    .build();
+        } catch (Exception e) { return null; }
+    }
+    @Override public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse response) {
+        if (!autofillInlineOn() || response == null) return false;
+        try {
+            List<InlineSuggestion> list = new ArrayList<>(response.getInlineSuggestions());
+            if (list.isEmpty()) { clearInline(); return false; }
+            // pinned (usually the password-manager action) first
+            java.util.Collections.sort(list, (a, b) -> {
+                boolean pa = a.getInfo() != null && a.getInfo().isPinned();
+                boolean pb = b.getInfo() != null && b.getInfo().isPinned();
+                return pa == pb ? 0 : (pa ? -1 : 1);
+            });
+            if (inlineRow == null || inlineScroll == null) return false;
+            final int gen = ++inlineGen;
+            inlineRow.removeAllViews();
+            inlineScroll.setVisibility(View.VISIBLE);
+            final int[] pending = {0};
+            final int[] shown = {0};
+            int count = Math.min(5, list.size());
+            devInlineChips = count;
+            for (int idx = 0; idx < count; idx++) {
+                InlineSuggestion sug = list.get(idx);
+                // Placeholder slot per chip, in order: inflate callbacks are
+                // async and can land out of order, which used to scramble
+                // the pinned action away from the front.
+                final LinearLayout slot = new LinearLayout(this);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(44));
+                slp.setMargins(dpPx(3), 0, dpPx(3), 0);
+                slot.setLayoutParams(slp);
+                inlineRow.addView(slot);
+                pending[0]++;
+                sug.inflate(this, new Size(dpPx(280), dpPx(44)), getMainExecutor(),
+                        content -> {
+                            if (gen != inlineGen || inlineRow == null) return;
+                            pending[0]--;
+                            if (content == null) {
+                                inlineRow.removeView(slot);
+                            } else {
+                                // InlineContentView is a SurfaceView: without
+                                // z-order-on-top the chips render behind the
+                                // keyboard window and look blank/invisible.
+                                try { content.setZOrderedOnTop(true); } catch (Exception ignored) {}
+                                content.setLayoutParams(new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(44)));
+                                slot.addView(content);
+                                shown[0]++;
+                            }
+                            if (pending[0] == 0 && shown[0] == 0) clearInline();
+                        });
+            }
+            return true;
+        } catch (Exception e) { clearInline(); return false; }
+    }
+    void clearInline() {
+        inlineGen++;
+        devInlineChips = 0;
+        try {
+            if (inlineRow != null) inlineRow.removeAllViews();
+            if (inlineScroll != null) inlineScroll.setVisibility(View.GONE);
+        } catch (Exception ignored) {}
+    }
+
+    // Fields where autocorrect/suggestions/learning must stay out:
+    // passwords, email, URLs, numbers, and no-suggestions fields.
+    boolean sensitiveField() {
+        try {
+            EditorInfo ei = getCurrentInputEditorInfo();
+            if (ei == null) return false;
+            int type = ei.inputType;
+            if ((type & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return true;
+            int cls = type & InputType.TYPE_MASK_CLASS;
+            if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+                    || cls == InputType.TYPE_CLASS_DATETIME) return true;
+            // Hint text / field name catch credential fields that only
+            // label themselves (no-personalized-learning is handled
+            // separately below: search boxes set it too, and killing
+            // suggestions there would be wrong).
+            String hint = ((ei.hintText != null ? ei.hintText.toString() : "") + " "
+                    + (ei.fieldName != null ? ei.fieldName : "")).toLowerCase();
+            if (hint.contains("password") || hint.contains("username")
+                    || hint.contains("user name") || hint.contains("e-mail")
+                    || hint.contains("email") || hint.contains("one-time")
+                    || hint.contains("otp") || hint.contains("verification code")
+                    || hint.contains("credit card") || hint.contains("card number"))
+                return true;
+            int var = type & InputType.TYPE_MASK_VARIATION;
+            return var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                    || var == InputType.TYPE_TEXT_VARIATION_URI
+                    || var == InputType.TYPE_TEXT_VARIATION_FILTER;
+        } catch (Exception e) { return false; }
+    }
+
+    boolean learningBlocked() {
+        if (sensitiveField() || incognito()) return true;
+        try {
+            EditorInfo ei = getCurrentInputEditorInfo();
+            return ei != null
+                    && (ei.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        } catch (Exception e) { return false; }
+    }
+
+    // ---------- clipboard history (local only, capped) ----------
+    // Storage: clipHistory/clipTimes hold every kept clip (pinned and
+    // not, newest first); clipPinned is the pinned subset. Retention
+    // and count rules live in HubTools.pruneClips and run on startup,
+    // on every new clip, and whenever a clipboard setting changes.
+    int clipLimit() {
+        return HubTools.clampClipLimit(
+                flag("patch_clip_long", true) ? Prefs.i(this, "clipLimit", 20) : 20);
+    }
+    int clipPinnedLimit() {
+        return HubTools.clampPinnedLimit(Prefs.i(this, "clipPinnedLimit", 20));
+    }
+    int clipRetentionH() {
+        return HubTools.RETENTION_HOURS[HubTools.retentionIndex(
+                Prefs.i(this, "clipRetentionH", 24))];
+    }
+    List<HubTools.Clip> clipEntriesRaw() {
+        List<HubTools.Clip> out = new ArrayList<>();
+        java.util.Set<String> pins = new java.util.HashSet<>();
+        String pr = Prefs.sp(this).getString("clipPinned", "");
+        if (pr != null && !pr.isEmpty())
+            for (String x : pr.split("\u0001")) if (!x.isEmpty()) pins.add(x);
+        String raw = Prefs.sp(this).getString("clipHistory", "");
+        String tr = Prefs.sp(this).getString("clipTimes", "");
+        String[] times = (tr == null || tr.isEmpty()) ? new String[0] : tr.split(",");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        if (raw != null && !raw.isEmpty()) {
+            String[] parts = raw.split("\u0001");
+            for (int i = 0; i < parts.length; i++) {
+                String t = parts[i];
+                if (t.trim().isEmpty() || !seen.add(t)) continue;
+                long at = 0;
+                if (i < times.length)
+                    try { at = Long.parseLong(times[i]); } catch (Exception ignored) {}
+                out.add(new HubTools.Clip(t, at, pins.contains(t)));
+            }
+        }
+        // Legacy pins that never landed in history still show up.
+        if (pr != null && !pr.isEmpty())
+            for (String x : pr.split("\u0001"))
+                if (!x.isEmpty() && seen.add(x))
+                    out.add(new HubTools.Clip(x, 0, true));
+        return out;
+    }
+    void storeClips(List<HubTools.Clip> clips) {
+        StringBuilder sb = new StringBuilder(), tb = new StringBuilder(),
+                pb = new StringBuilder();
+        for (HubTools.Clip c : clips) {
+            if (sb.length() > 0) { sb.append('\u0001'); tb.append(','); }
+            sb.append(c.text); tb.append(c.at);
+            if (c.pinned) {
+                if (pb.length() > 0) pb.append('\u0001');
+                pb.append(c.text);
+            }
+        }
+        Prefs.sp(this).edit().putString("clipHistory", sb.toString())
+                .putString("clipTimes", tb.toString())
+                .putString("clipPinned", pb.toString()).apply();
+    }
+    List<HubTools.Clip> pruneClipsNow() {
+        List<HubTools.Clip> raw = clipEntriesRaw();
+        List<HubTools.Clip> kept = HubTools.pruneClips(raw,
+                System.currentTimeMillis(), clipRetentionH(), clipLimit(),
+                clipPinnedLimit(), flag("patch_clip_retention", true));
+        boolean changed = kept.size() != raw.size();
+        if (!changed)
+            for (int i = 0; i < kept.size(); i++)
+                if (!kept.get(i).text.equals(raw.get(i).text)
+                        || kept.get(i).pinned != raw.get(i).pinned) {
+                    changed = true; break;
+                }
+        if (changed) storeClips(kept);
+        return kept;
+    }
+    List<HubTools.Clip> clipEntries() { return pruneClipsNow(); }
+    List<String> clipHistory() {
+        List<String> out = new ArrayList<>();
+        for (HubTools.Clip c : clipEntries()) out.add(c.text);
+        return out;
+    }
+    // Primary clip text, or null. Clips the source app marked sensitive
+    // (password managers do this) are never stored or previewed.
+    String primaryClipText() {
+        try {
+            if (clipboard == null || !clipboard.hasPrimaryClip()) return null;
+            ClipData cd = clipboard.getPrimaryClip();
+            if (cd == null || cd.getItemCount() == 0) return null;
+            try {
+                android.os.PersistableBundle ex = cd.getDescription() != null
+                        ? cd.getDescription().getExtras() : null;
+                if (ex != null && ex.getBoolean("android.content.extra.IS_SENSITIVE", false))
+                    return null;
+            } catch (Exception ignored) {}
+            CharSequence t = cd.getItemAt(0).coerceToText(this);
+            if (t == null) return null;
+            String s = t.toString();
+            if (s.trim().isEmpty() || s.length() > 4000) return null;
+            return s;
+        } catch (Exception e) { return null; }
+    }
+    boolean quickPasteValid() {
+        return quickPasteText != null && flag("patch_quick_paste", true)
+                && !incognito() && !sensitiveField()
+                && System.currentTimeMillis() - quickPasteAt < 10 * 60 * 1000L;
+    }
+    void refreshQuickPaste(boolean fromListener) {
+        String text = primaryClipText();
+        if (text == null) {
+            if (fromListener) quickPasteText = null;
+            return;
+        }
+        if (fromListener) {
+            // An explicit new copy always re-offers, even of the same text.
+            quickPasteDismissed = null;
+            lastSeenClip = text;
+            quickPasteText = text;
+            quickPasteAt = System.currentTimeMillis();
+            return;
+        }
+        if (!text.equals(lastSeenClip)) {
+            lastSeenClip = text;
+            if (!text.equals(quickPasteDismissed)) {
+                quickPasteText = text;
+                quickPasteAt = System.currentTimeMillis();
+            }
+        } else if (quickPasteText == null && !text.equals(quickPasteDismissed)
+                && quickPasteAt == 0) {
+            quickPasteText = text;
+            quickPasteAt = System.currentTimeMillis();
+        }
+    }
+    void saveClip() {
+        if (learningBlocked()) return;
+        if (!flag("patch_clip_enhance", true)) return; // history off
+        try {
+            String s = primaryClipText(); // sensitive clips never land here
+            if (s == null) return;
+            List<HubTools.Clip> clips = new ArrayList<>();
+            boolean wasPinned = false;
+            for (HubTools.Clip c : clipEntriesRaw()) {
+                if (c.text.equals(s)) wasPinned = c.pinned;
+                else clips.add(c);
+            }
+            clips.add(0, new HubTools.Clip(s,
+                    System.currentTimeMillis(), wasPinned));
+            storeClips(HubTools.pruneClips(clips,
+                    System.currentTimeMillis(), clipRetentionH(), clipLimit(),
+                    clipPinnedLimit(), flag("patch_clip_retention", true)));
+        } catch (Exception ignored) {}
+    }
+    List<String> pinnedClips() {
+        List<String> out = new ArrayList<>();
+        for (HubTools.Clip c : clipEntries()) if (c.pinned) out.add(c.text);
+        return out;
+    }
+    void togglePin(String text) {
+        if (!flag("patch_clip_pin", true)) { toast("pinned clipboard is off in settings"); return; }
+        if (clipPinnedLimit() == 0) { toast("pinned max is 0, raise it in clip settings"); return; }
+        List<HubTools.Clip> clips = new ArrayList<>();
+        HubTools.Clip target = null;
+        for (HubTools.Clip c : clipEntriesRaw()) {
+            if (c.text.equals(text)) target = c; else clips.add(c);
+        }
+        if (target == null) return;
+        // The clip you just pinned goes first so the pinned cap demotes
+        // the oldest pin, never the one you just tapped.
+        clips.add(0, new HubTools.Clip(target.text,
+                target.at > 0 ? target.at : System.currentTimeMillis(),
+                !target.pinned));
+        storeClips(HubTools.pruneClips(clips, System.currentTimeMillis(),
+                clipRetentionH(), clipLimit(), clipPinnedLimit(),
+                flag("patch_clip_retention", true)));
+    }
+    void deleteClip(String text) {
+        List<HubTools.Clip> clips = new ArrayList<>();
+        for (HubTools.Clip c : clipEntriesRaw())
+            if (!c.text.equals(text)) clips.add(c);
+        storeClips(clips);
+        if (text != null && text.equals(quickPasteText)) quickPasteText = null;
+    }
+    /** Clear history; pins stay. */
+    void clearClips() {
+        List<HubTools.Clip> clips = new ArrayList<>();
+        for (HubTools.Clip c : clipEntriesRaw()) if (c.pinned) clips.add(c);
+        storeClips(clips);
+    }
+    void openAppTab(String tabName) {
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (tabName != null) i.putExtra("tab", tabName);
+            startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
+    // ---------- input actions ----------
+    InputConnection ic() { return getCurrentInputConnection(); }
+
+    void commit(String s) {
+        InputConnection c = ic(); if (c == null) return;
+        // text expander on space
+        if(s.equals(" ")&&currentWord.startsWith(";")){String ex=expandSnippet(currentWord);if(ex!=null){c.deleteSurroundingText(currentWord.length(),0);c.commitText(ex+" ",1);TypingTools.Diag.spaceCommit("snippet");currentWord="";syncFromField();if(view!=null)view.invalidate();return;}}
+        // double-space period
+        if(s.equals(" ")&&flag("patch_double_space",true)&&System.currentTimeMillis()-lastSpaceAt<600&&!lastWasCorrection){
+            CharSequence before=c.getTextBeforeCursor(2,0);
+            if(before!=null&&before.length()==2&&before.charAt(1)==' '&&Character.isLetterOrDigit(before.charAt(0))){
+                c.deleteSurroundingText(1,0);c.commitText(". ",1);TypingTools.Diag.spaceCommit("double-space-period");currentWord="";sentenceStart=true;if(flag("patch_autocap",true)){shift=true;}if(view!=null)view.build();if(view!=null)view.invalidate();return;}
+        }
+        boolean wasShift = shift || caps;
+        if ((s.equals(" ") || s.equals(".") || s.equals(",") || s.equals("!") || s.equals("?") || s.equals(";") || s.equals(":"))
+                && currentWord.length() >= 1 && !currentWord.startsWith(";")) {
+            if (autocorrectCommit(s, wasShift)) return;
+        }
+        if (flag("patch_smart_punct", true) && !sensitiveField()) {
+            try {
+                CharSequence b4 = c.getTextBeforeCursor(2, 0);
+                String bb = b4 == null ? "" : b4.toString();
+                if (s.equals("\"")) s = (bb.isEmpty() || bb.endsWith(" ") || bb.endsWith("\n")) ? "\u201c" : "\u201d";
+                else if (s.equals("'") && !bb.isEmpty() && Character.isLetter(bb.charAt(bb.length() - 1))) s = "\u2019";
+                else if (s.equals("-") && bb.endsWith("-")) { c.deleteSurroundingText(1, 0); s = "\u2014"; }
+                else if (s.equals(".") && bb.endsWith("..")) { c.deleteSurroundingText(2, 0); s = "\u2026"; }
+            } catch (Exception ignored) {}
+        }
+        if (!s.equals(" ")) { lastCorrected = null; lastOriginal = null; }
+        if ((s.equals(" ") || s.equals(".") || s.equals(",") || s.equals("!") || s.equals("?"))
+                && !currentWord.isEmpty()) prevWord = currentWord;
+        if (s.equals(".") || s.equals("!") || s.equals("?")) sentenceStart = true;
+        else if (s.equals(" ") || s.equals(",") || s.equals(";") || s.equals(":")) sentenceStart = false;
+        c.commitText(s, 1); if(s.equals(" "))TypingTools.Diag.spaceCommit("normal word="+currentWord); lastSpaceAt=System.currentTimeMillis(); lastWasCorrection=false;
+        if (flag("patch_auto_space_punct", false) && !sensitiveField()
+                && (s.equals(".") || s.equals(",") || s.equals("!") || s.equals("?") || s.equals(";") || s.equals(":"))) {
+            c.commitText(" ", 1);
+        }
+        if(flag("patch_autocap",true)&&(s.equals(".")||s.equals("!")||s.equals("?")))shift=true;
+        if (s.length() == 1 && Character.isLetterOrDigit(s.charAt(0))) currentWord += s.toLowerCase();
+        else if (s.equals("'") || s.equals("\u2019")) currentWord += "'";
+        else if (s.equals(";") && currentWord.isEmpty()) currentWord = ";"; // snippet start
+        else if (s.length() == 1 && "+-*/.".contains(s)
+                && currentWord.matches("[0-9.]+")) currentWord += s; // calculator / decimal
+        else if (s.length() > 1) syncFromField(); // paste, voice, emoji, snippet
+        else currentWord = "";
+        if (view != null) view.invalidate();
+    }
+    void deleteOne() {
+        InputConnection c = ic(); if (c == null) return;
+        // Immediate backspace after an autocorrect reverts to what you typed.
+        if (flag("patch_autocorrect_undo", true) && lastCorrected != null && lastOriginal != null && currentWord.isEmpty()) {
+            try {
+                String tail = lastCorrected + lastEnding;
+                CharSequence before = c.getTextBeforeCursor(tail.length(), 0);
+                if (before != null && before.toString().equals(tail)) {
+                    c.deleteSurroundingText(tail.length(), 0);
+                    c.commitText(lastOriginal, 1);
+                    currentWord = lastOriginal;
+                    suppressWord = lastOriginal; if(flag("patch_block_reverted",true))blockWord(lastOriginal+">"+lastCorrected.toLowerCase());
+                    lastCorrected = null; lastOriginal = null;
+                    if (view != null) view.invalidate();
+                    return;
+                }
+            } catch (Exception ignored) {}
+            lastCorrected = null; lastOriginal = null;
+        }
+        CharSequence sel = c.getSelectedText(0);
+        if (sel != null && sel.length() > 0) c.commitText("", 1);
+        else c.deleteSurroundingText(1, 0);
+        // Resync from the field: backspacing into the previous word used
+        // to leave currentWord empty and suggestions/autocorrect dead.
+        syncFromField();
+        if (view != null) view.invalidate();
+    }
+    // Batched delete for held backspace: one IPC per tick, no field
+    // resync per character (that was the jank). Caller syncs on release.
+    void deleteChars(int n) {
+        if (n <= 0) return;
+        InputConnection c = ic(); if (c == null) return;
+        lastCorrected = null; lastOriginal = null;
+        CharSequence sel = c.getSelectedText(0);
+        if (sel != null && sel.length() > 0) { c.commitText("", 1); syncFromField(); return; }
+        c.deleteSurroundingText(n, 0);
+        if (n < currentWord.length()) currentWord = currentWord.substring(0, currentWord.length() - n);
+        else currentWord = "";
+    }
+    void deleteWord() {
+        InputConnection c = ic(); if (c == null) return;
+        CharSequence before = c.getTextBeforeCursor(64, 0);
+        if (before == null || before.length() == 0) { deleteOne(); return; }
+        String b = before.toString();
+        int i = b.length();
+        while (i > 0 && b.charAt(i - 1) == ' ') i--;
+        while (i > 0 && b.charAt(i - 1) != ' ' && b.charAt(i - 1) != '\n') i--;
+        c.deleteSurroundingText(b.length() - i, 0);
+        syncFromField();
+        if (view != null) view.invalidate();
+    }
+    void enter() {
+        InputConnection c = ic(); if (c == null) return;
+        EditorInfo ei = getCurrentInputEditorInfo();
+        int action = ei != null ? (ei.imeOptions & EditorInfo.IME_MASK_ACTION) : EditorInfo.IME_ACTION_NONE;
+        boolean noEnter = ei != null && (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
+        if (!noEnter && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            c.performEditorAction(action);
+        } else {
+            c.commitText("\n", 1);
+        }
+        currentWord = ""; prevWord = ""; sentenceStart = true;
+        if (flag("patch_autocap", true) && !sensitiveField()) shift = true;
+        if (view != null) view.invalidate();
+    }
+    void editAction(int id) {
+        InputConnection c = ic(); if (c == null) return;
+        if (id == android.R.id.paste && flag("patch_paste_plain", true)) {
+            // plain text only, no rich formatting riding along
+            try {
+                ClipData cd = clipboard != null ? clipboard.getPrimaryClip() : null;
+                if (cd != null && cd.getItemCount() > 0) {
+                    CharSequence t = cd.getItemAt(0).coerceToText(this);
+                    if (t != null) { c.commitText(t.toString(), 1); syncSoon(); return; }
+                }
+            } catch (Exception ignored) {}
+        }
+        // android.R.id.selectAll / copy / cut / paste
+        c.performContextMenuAction(id);
+        if (id == android.R.id.paste || id == android.R.id.cut) syncSoon();
+        if (id == android.R.id.copy || id == android.R.id.cut) {
+            mainHandler.postDelayed(() -> { saveClip(); refreshQuickPaste(true);
+                if (view != null) view.refresh(); }, 60);
+        }
+    }
+    void moveCursor(int dir) {
+        InputConnection c = ic(); if (c == null) return;
+        int code = dir < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        syncSoon();
+    }
+
+    // ---------- autocorrect (offline, original) ----------
+    static final java.util.Map<String,String> FIXES = new java.util.HashMap<>();
+    static {
+        String[][] f = {
+            {"teh","the"},{"recieve","receive"},{"adress","address"},{"seperate","separate"},
+            {"definately","definitely"},{"alot","a lot"},{"cant","can't"},{"dont","don't"},
+            {"wont","won't"},{"isnt","isn't"},{"didnt","didn't"},{"couldnt","couldn't"},
+            {"shouldnt","shouldn't"},{"wouldnt","wouldn't"},{"havent","haven't"},{"hasnt","hasn't"},
+            {"im","I'm"},{"ive","I've"},{"thats","that's"},{"whats","what's"},{"lets","let's"},
+            {"youre","you're"},{"theyre","they're"},{"weve","we've"},{"becuase","because"},{"becausee","because"},{"freind","friend"},
+            {"frined","friend"},{"tomorow","tomorrow"},{"tommorow","tomorrow"},{"yesturday","yesterday"},
+            {"realy","really"},{"verry","very"},{"happend","happened"},{"occured","occurred"},
+            {"untill","until"},{"withing","within"},{"goverment","government"},{"enviroment","environment"},
+            {"knowlege","knowledge"},{"libary","library"},{"publich","public"},{"comming","coming"},
+            {"writting","writing"},{"langage","language"},{"experiance","experience"},{"finaly","finally"},
+            {"basicly","basically"},{"actualy","actually"},{"probaly","probably"},{"usualy","usually"},
+            {"especialy","especially"},{"immediatly","immediately"},{"neccessary","necessary"},
+            {"accomodate","accommodate"},{"embarass","embarrass"},{"millenium","millennium"},
+            {"questionaire","questionnaire"},{"restaraunt","restaurant"},{"tommorrow","tomorrow"},
+            {"wich","which"},{"thier","their"},{"theree","there"},{"aboutt","about"},{"peopel","people"},
+            {"littel","little"},{"goood","good"},{"gud","good"},{"pls","please"},{"thx","thanks"},
+            {"msg","message"},{"tmrw","tomorrow"},{"todays","today's"},{"tonites","tonight's"},
+            {"wierd","weird"},{"seige","siege"},{"peice","piece"},{"acheive","achieve"},
+            {"beleive","believe"},{"calender","calendar"},{"cemetary","cemetery"},{"changable","changeable"},
+            {"collectable","collectible"},{"concious","conscious"},{"dissapear","disappear"},
+            {"druming","drumming"},{"existance","existence"},{"independant","independent"},
+            {"liason","liaison"},{"maintainance","maintenance"},{"noticable","noticeable"},
+            {"posession","possession"},{"preferance","preference"},{"refering","referring"},
+            {"rember","remember"},{"remeber","remember"},{"repitition","repetition"},
+            {"rythm","rhythm"},{"sucess","success"},{"supercede","supersede"},{"tendancy","tendency"},
+            {"vaccum","vacuum"},{"vegeterian","vegetarian"},{"vigilence","vigilance"},
+            {"whereever","wherever"},{"writen","written"},{"yeild","yield"},{"harrass","harass"},
+            {"jewlery","jewelry"},{"judgement","judgment"},
+            {"manoeuver","maneuver"},{"mispell","misspell"},{"neigbor","neighbor"},
+            {"occassion","occasion"},{"pavillion","pavilion"},{"perseverence","perseverance"},
+            {"playright","playwright"},{"pronounciation","pronunciation"},{"reccomended","recommended"},
+            {"relevent","relevant"},{"resistence","resistance"},{"sieze","seize"},{"similiar","similar"},
+            {"speach","speech"},{"succesful","successful"},{"tatoo","tattoo"},{"truely","truly"},
+            {"vaccuum","vacuum"},{"withh","with"},{"workign","working"},{"comign","coming"},
+            {"goign","going"},{"doign","doing"},{"makign","making"},{"takign","taking"},
+            {"geting","getting"},{"puting","putting"},{"runing","running"},{"stoping","stopping"},
+            {"planing","planning"},{"shoping","shopping"},{"hopingg","hoping"},{"loveing","loving"},
+            {"liveing","living"},{"moveing","moving"},{"useing","using"},{"closeing","closing"},
+            {"danceing","dancing"},{"writeing","writing"},{"driveing","driving"},{"comeing","coming"},
+            {"becomeing","becoming"},{"leaveing","leaving"},{"giveing","giving"},{"haveing","having"}
+        };
+        for (String[] e : f) FIXES.put(e[0], e[1]);
+    }
+    static final java.util.Set<String> DICT_SET = new java.util.HashSet<>(java.util.Arrays.asList(DICT));
+    java.util.Map<String,Integer> userDict() {
+        java.util.Map<String,Integer> m = new java.util.HashMap<>();
+        String raw = Prefs.sp(this).getString("userDict", "");
+        if (raw != null && !raw.isEmpty()) for (String e : raw.split(",")) {
+            int i = e.lastIndexOf(':');
+            if (i > 0) try { m.put(e.substring(0, i), Integer.parseInt(e.substring(i + 1))); } catch (Exception ignored) {}
+        }
+        return m;
+    }
+    long learnedAt(String w){
+        String raw=Prefs.sp(this).getString("learnedAt","");
+        if(raw!=null)for(String e:raw.split(",")){int i=e.lastIndexOf(':');
+            if(i>0&&e.substring(0,i).equals(w))try{return Long.parseLong(e.substring(i+1));}catch(Exception ignored){}}
+        return 0;
+    }
+    java.util.Set<String> blockedWords(){
+        java.util.Set<String> out=new java.util.HashSet<>();
+        String raw=Prefs.sp(this).getString("blockedWords","");
+        if(raw!=null&&!raw.isEmpty())out.addAll(java.util.Arrays.asList(raw.split(",")));
+        return out;
+    }
+    void blockWord(String w){
+        java.util.Set<String> b=blockedWords(); b.add(w.toLowerCase());
+        Prefs.sp(this).edit().putString("blockedWords",String.join(",",b)).apply();
+        TypingTools.Diag.log("blocked correction/suggestion "+w);
+    }
+    void learnWord(String w) {
+        if (!flag("patch_learn_words", true) || learningBlocked()) return;
+        if (w.length() < 3 || !w.matches("[a-z']+")) return;
+        if (EXPAND.containsKey(w) || w.equals("ur")) return;
+        java.util.Map<String,Integer> m = userDict();
+        m.put(w, Math.min(99, (m.containsKey(w) ? m.get(w) : 0) + 1));
+        if (m.size() > 400) { // drop least-used
+            String worst = null; int min = Integer.MAX_VALUE;
+            for (java.util.Map.Entry<String,Integer> e : m.entrySet())
+                if (e.getValue() < min) { min = e.getValue(); worst = e.getKey(); }
+            if (worst != null) m.remove(worst);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String,Integer> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        Prefs.sp(this).edit().putString("userDict", sb.toString()).apply();
+        String rawAt=Prefs.sp(this).getString("learnedAt","");
+        java.util.Map<String,Long> at=new java.util.HashMap<>();
+        if(rawAt!=null&&!rawAt.isEmpty())for(String e:rawAt.split(",")){int i=e.lastIndexOf(':');
+            if(i>0)try{at.put(e.substring(0,i),Long.parseLong(e.substring(i+1)));}catch(Exception ignored){}}
+        at.put(w,System.currentTimeMillis());
+        StringBuilder ab=new StringBuilder();
+        for(java.util.Map.Entry<String,Long> e:at.entrySet()){if(ab.length()>0)ab.append(',');ab.append(e.getKey()).append(':').append(e.getValue());}
+        Prefs.sp(this).edit().putString("learnedAt",ab.toString()).apply();
+    }
+    // QWERTY rows for spatial typo scoring (Gboard/LatinIME style):
+    // a slip onto a neighboring key is a cheaper error than a far one.
+    static final String[] KB_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    static boolean keysAdjacent(char a, char b) {
+        if (a == b) return false;
+        for (int r = 0; r < KB_ROWS.length; r++) {
+            int ia = KB_ROWS[r].indexOf(a);
+            if (ia < 0) continue;
+            for (int dr = -1; dr <= 1; dr++) {
+                int rr = r + dr;
+                if (rr < 0 || rr >= KB_ROWS.length) continue;
+                int ib = KB_ROWS[rr].indexOf(b);
+                if (ib >= 0 && Math.abs(ib - ia) <= 1) return true;
+            }
+            return false;
+        }
+        return false;
+    }
+    // Weighted edit distance: adjacent-key slip 0.5, transposition 0.6,
+    // insertion/deletion/far substitution 1.0.
+    static double weightedDist(String a, String b) { return TypingTools.weightedDist(a,b); }
+    static int editDist(String a, String b, int cap) {
+        int la = a.length(), lb = b.length();
+        if (Math.abs(la - lb) > cap) return cap + 1;
+        int[] prev = new int[lb + 1], cur = new int[lb + 1];
+        for (int j = 0; j <= lb; j++) prev[j] = j;
+        for (int i = 1; i <= la; i++) {
+            cur[0] = i; int rowMin = cur[0];
+            for (int j = 1; j <= lb; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + cost);
+                // transposition (teh -> the)
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1))
+                    cur[j] = Math.min(cur[j], prev[j - 1]);
+                rowMin = Math.min(rowMin, cur[j]);
+            }
+            if (rowMin > cap) return cap + 1;
+            int[] t = prev; prev = cur; cur = t;
+        }
+        return prev[lb];
+    }
+
+    // Shorthand spelled all the way out. "ur" picks your / you're from the
+    // word before it, and the other one still shows in the top bar to tap.
+    static final java.util.Map<String,String> EXPAND = new java.util.HashMap<>();
+    static final java.util.Set<String> YOURE_AFTER = new java.util.HashSet<>(java.util.Arrays.asList(
+        "think","know","guess","hope","sure","said","say","says","if","when","because","but","and",
+        "so","that","bet","feel","glad","sorry","hoping","wonder","believe","heard","see"));
+    static {
+        String[][] e = {
+            {"u","you"},{"i","I"},{"urs","yours"},{"ure","you're"},{"yr","your"},
+            {"pls","please"},{"plz","please"},{"thx","thanks"},{"ty","thank you"},
+            {"bc","because"},{"bcz","because"},{"cuz","because"},{"rn","right now"},
+            {"fr","for real"},{"ngl","not going to lie"},{"idk","I don't know"},
+            {"imo","in my opinion"},{"tbh","to be honest"},{"btw","by the way"},
+            {"asap","as soon as possible"},{"omw","on my way"},{"brb","be right back"},
+            {"ttyl","talk to you later"},{"lmk","let me know"},{"nvm","never mind"},
+            {"ofc","of course"},{"prob","probably"},{"def","definitely"},{"fav","favorite"},
+            {"favs","favorites"},{"thru","through"},{"tho","though"},{"dunno","don't know"},
+            {"lemme","let me"},{"gimme","give me"},{"gotcha","got you"},{"wya","where are you"},
+            {"hbu","how about you"},{"wyd","what are you doing"},{"smh","shaking my head"},
+            {"fyi","for your information"},{"eta","estimated time of arrival"},
+            {"pics","pictures"},{"pic","picture"},{"msg","message"},{"msgs","messages"},
+            {"appt","appointment"},{"info","information"},{"addr","address"}
+        };
+        for (String[] x : e) EXPAND.put(x[0], x[1]);
+    }
+    // Slang that stays if you space it, but the spelled-out version is
+    // offered in the top bar.
+    static final java.util.Map<String,String> EXPAND_ALT = new java.util.HashMap<>();
+    static {
+        EXPAND_ALT.put("gonna","going to"); EXPAND_ALT.put("wanna","want to");
+        EXPAND_ALT.put("gotta","have to"); EXPAND_ALT.put("kinda","kind of");
+        EXPAND_ALT.put("sorta","sort of"); EXPAND_ALT.put("yeah","yes");
+        EXPAND_ALT.put("yep","yes"); EXPAND_ALT.put("nah","no");
+    }
+    String expansionFor(String lw) {
+        if (!flag("patch_expand", true)) return null;
+        if (lw.equals("ur")) return YOURE_AFTER.contains(prevWord) ? "you're" : "your";
+        return EXPAND.get(lw);
+    }
+    String expansionAlt(String lw) {
+        if (!flag("patch_expand", true)) return null;
+        if (lw.equals("ur")) return YOURE_AFTER.contains(prevWord) ? "your" : "you're";
+        if (lw.equals("u")) return "your";
+        return EXPAND_ALT.get(lw);
+    }
+    void saveUserDict(java.util.Map<String,Integer> m) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String,Integer> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        Prefs.sp(this).edit().putString("userDict", sb.toString()).apply();
+    }
+    // Explicit dictionary entry (tapped in the top bar): count 99, so it is
+    // never autocorrected or expanded away again.
+    void addToDictionary(String w) {
+        String lw = w.toLowerCase();
+        if (!lw.matches("[a-z']+") || incognito() || sensitiveField()) return;
+        java.util.Map<String,Integer> m = userDict();
+        m.put(lw, 99);
+        saveUserDict(m);
+        toast("added \u201c" + lw + "\u201d to your dictionary");
+    }
+    void removeFromDictionary(String w) {
+        java.util.Map<String,Integer> m = userDict();
+        if (m.remove(w.toLowerCase()) != null) {
+            saveUserDict(m);
+            toast("removed \u201c" + w.toLowerCase() + "\u201d from your dictionary");
+        }
+    }
+    // Ranked correction candidates for a typed word. Autocorrect only
+    // auto-applies the top one when it is unambiguous (known fix, shorthand
+    // expansion, or a unique closest dictionary word); the rest are offered
+    // in the top bar to tap. Guessing between two equally-close words is
+    // how valid words like "cat" used to get mangled.
+    List<String> correctionCandidates(String w) {
+        List<String> out = new ArrayList<>();
+        if (w == null) return out;
+        String lw = w.toLowerCase().replace('\u2019', '\'');
+        if (lw.isEmpty() || !lw.matches("[a-z']+") || lw.equals(suppressWord) || TypingTools.protectedToken(w) || blockedWords().contains(lw)) return out;
+        java.util.Map<String,Integer> ud = userDict();
+        if (ud.containsKey(lw) && ud.get(lw) >= 90) return out;
+        java.util.Set<String> blocked = blockedWords();
+        String exp = expansionFor(lw);
+        if (exp != null) { if (!blocked.contains(lw+">"+exp.toLowerCase())) out.add(exp); return out; }
+        if (FIXES.containsKey(lw)) { if (!blocked.contains(lw+">"+FIXES.get(lw).toLowerCase())) out.add(FIXES.get(lw)); return out; }
+        if (lw.length() < 2 || DICT_SET.contains(lw)) return out;
+        if (ud.containsKey(lw) && ud.get(lw) >= 2) return out;
+        if (lw.contains("'")) return out; // contractions/possessives: leave them
+        // Weighted scoring: spatial slips and transpositions are cheap,
+        // frequency (dictionary order) breaks ties, context boosts words
+        // that fit after the previous word. Short words get a tight cap
+        // so a 3-letter fragment is not "corrected" into a guess.
+        double cap = lw.length() <= 4 ? 1.0 : (lw.length() <= 6 ? 1.6 : 2.2);
+        java.util.List<Object[]> scored = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < DICT.length; i++) {
+            String cand = DICT[i];
+            if (cand.length() < 3 || cand.contains("'") || !seen.add(cand)
+                    || Math.abs(cand.length() - lw.length()) > 2) continue;
+            double d = weightedDist(lw, cand);
+            if (d <= cap) scored.add(new Object[]{cand, d + Math.log1p(i) / 40.0 + contextPenalty(cand) + commonBoost(cand) * 0.6});
+        }
+        for (java.util.Map.Entry<String,Integer> e : ud.entrySet()) {
+            String cand = e.getKey();
+            if (cand.length() < 3 || cand.contains("'") || seen.contains(cand)
+                    || Math.abs(cand.length() - lw.length()) > 2) continue;
+            double d = weightedDist(lw, cand);
+            if (d <= cap) scored.add(new Object[]{cand,
+                    d - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())*0.7 + contextPenalty(cand)});
+        }
+        java.util.Collections.sort(scored, (a, b) ->
+                Double.compare((Double) a[1], (Double) b[1]));
+        for (Object[] e : scored) {
+            if (blocked.contains(lw+">"+((String)e[0]).toLowerCase())) continue;
+            if (!out.contains(e[0])) out.add((String) e[0]);
+            if (out.size() >= 3) break;
+        }
+        return out;
+    }
+    // Everyday words get a ranking nudge over rarer dictionary neighbors
+    // (pro -> problem, not prove; win -> window, not wing).
+    static final java.util.Set<String> COMMON = new java.util.HashSet<>(java.util.Arrays.asList(
+        "thanks","hello","please","sorry","tomorrow","tonight","weekend","birthday",
+        "problem","probably","definitely","really","actually","basically","literally",
+        "honestly","seriously","morning","night","phone","message","keyboard","friend",
+        "family","happy","love","good","great","awesome","money","coffee","food",
+        "home","work","game","music","video","picture","people","thing","things",
+        "stuff","window","hungry","tired","sleep","sleek","phantom","drift","garage",
+        "pink","purple","welcome","because","going","getting","making","looking",
+        "feeling","needing","saying","trying","using","running","bringing","coming",
+        "doing","having","being","working","playing","watching","reading","writing"));
+    static double commonBoost(String cand) { return COMMON.contains(cand) ? -0.18 : 0; }
+    // Negative = fits the context (learned pair / common next word).
+    String ctxCacheKey = null;
+    java.util.Set<String> ctxLearned = new java.util.HashSet<>();
+    java.util.Set<String> ctxNext = new java.util.HashSet<>();
+    double contextPenalty(String cand) {
+        if (prevWord == null || prevWord.isEmpty()) return 0;
+        String raw = Prefs.sp(this).getString("bigrams", "");
+        String key = prevWord + "|" + (raw == null ? 0 : raw.hashCode());
+        if (!key.equals(ctxCacheKey)) {
+            ctxCacheKey = key;
+            ctxLearned = new java.util.HashSet<>(learnedNext(prevWord));
+            ctxNext = new java.util.HashSet<>();
+            String[] next = NEXT_WORD.get(prevWord);
+            if (next != null) ctxNext.addAll(java.util.Arrays.asList(next));
+        }
+        if (ctxLearned.contains(cand)) return -0.8;
+        if (ctxNext.contains(cand)) return -0.5;
+        return 0;
+    }
+    // Completions for a partial word, ranked like Gboard's strip:
+    // exact prefix first, then one-slip fuzzy prefix (hle -> hello),
+    // frequency + context + learned words break ties. This is what
+    // makes 2-5 typed letters predict something useful.
+    List<String> completionCandidates(String w) {
+        List<String> out = new ArrayList<>();
+        if (w == null || w.isEmpty() || !w.matches("[a-z']+")) return out;
+        java.util.Map<String,Integer> ud = userDict();
+        java.util.List<Object[]> scored = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < DICT.length; i++) {
+            String cand = DICT[i];
+            if (cand.equals(w) || cand.length() <= w.length() && !cand.startsWith(w)
+                    || !seen.add(cand)) continue;
+            double score;
+            if (cand.startsWith(w)) {
+                score = Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
+            } else if (w.length() >= 3 && cand.length() >= w.length()) {
+                double d = weightedDist(w, cand.substring(0, w.length()));
+                if (d > (w.length() <= 4 ? 0.6 : 1.0)) continue;
+                score = 1.0 + d + Math.log1p(i) / 20.0 + (cand.length() - w.length()) * 0.03;
+            } else continue;
+            if (cand.contains("'")) score += 0.4;
+            score += contextPenalty(cand) + commonBoost(cand);
+            Integer learned = ud.get(cand);
+            if (learned != null) score -= TypingTools.learnedWeight(learned, learnedAt(cand), System.currentTimeMillis());
+            scored.add(new Object[]{cand, score});
+        }
+        for (java.util.Map.Entry<String,Integer> e : ud.entrySet()) {
+            String cand = e.getKey();
+            if (cand.equals(w) || !cand.startsWith(w) || seen.contains(cand)) continue;
+            scored.add(new Object[]{cand, -0.5 - TypingTools.learnedWeight(e.getValue(), learnedAt(cand), System.currentTimeMillis())
+                    + contextPenalty(cand)});
+        }
+        java.util.Collections.sort(scored, (a, b) ->
+                Double.compare((Double) a[1], (Double) b[1]));
+        for (Object[] e : scored) {
+            out.add((String) e[0]);
+            if (out.size() >= 3) break;
+        }
+        return out;
+    }
+    boolean correctionIsConfident(String w, List<String> cands) {
+        if (cands.isEmpty()) return false;
+        String lw = w.toLowerCase().replace('\u2019', '\'');
+        if (expansionFor(lw) != null || FIXES.containsKey(lw)) return true;
+        if (lw.length() < 3) return false; // fragments: suggest, never auto-replace
+        if (cands.size() == 1) return true;
+        double d0 = weightedDist(lw, cands.get(0)) + contextPenalty(cands.get(0));
+        double d1 = weightedDist(lw, cands.get(1)) + contextPenalty(cands.get(1));
+        // Only auto-apply with a clear margin. Two close guesses means
+        // show them in the strip and let the human pick (helo could be
+        // hello or help; guessing wrong is worse than not guessing).
+        int st=Math.max(0,Math.min(2,Prefs.i(this,"autocorrectStrength",1)));
+        return d1 - d0 >= (st==0?0.95:(st==2?0.25:0.55));
+    }
+    String autocorrectFor(String w) {
+        if (!flag("patch_autocorrect", true) || sensitiveField() || w == null) return null;
+        List<String> cands = correctionCandidates(w);
+        return correctionIsConfident(w, cands) ? cands.get(0) : null;
+    }
+    // ---- learned next-word pairs (on-device only) ----
+    void recordBigram(String prev, String next) {
+        if (!flag("patch_prediction", true) || learningBlocked()) return;
+        if (prev == null || next == null) return;
+        prev = prev.toLowerCase(); next = next.toLowerCase();
+        if (!prev.matches("[a-z']+") || !next.matches("[a-z']+")) return;
+        java.util.Map<String,Integer> m = new java.util.HashMap<>();
+        String raw = Prefs.sp(this).getString("bigrams", "");
+        if (raw != null && !raw.isEmpty()) for (String e : raw.split(",")) {
+            int i = e.lastIndexOf(':');
+            if (i > 0) try { m.put(e.substring(0, i), Integer.parseInt(e.substring(i + 1))); }
+            catch (Exception ignored) {}
+        }
+        String key = prev + ">" + next;
+        m.put(key, Math.min(99, (m.containsKey(key) ? m.get(key) : 0) + 1));
+        if (m.size() > 400) {
+            String worst = null; int min = Integer.MAX_VALUE;
+            for (java.util.Map.Entry<String,Integer> e : m.entrySet())
+                if (e.getValue() < min) { min = e.getValue(); worst = e.getKey(); }
+            if (worst != null) m.remove(worst);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String,Integer> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        Prefs.sp(this).edit().putString("bigrams", sb.toString()).apply();
+    }
+    List<String> learnedNext(String prev) {
+        List<String> out = new ArrayList<>();
+        if (prev == null || prev.isEmpty()) return out;
+        String raw = Prefs.sp(this).getString("bigrams", "");
+        if (raw == null || raw.isEmpty()) return out;
+        java.util.List<String[]> hits = new ArrayList<>();
+        String prefix = prev.toLowerCase() + ">";
+        for (String e : raw.split(",")) {
+            if (!e.startsWith(prefix)) continue;
+            int i = e.lastIndexOf(':');
+            if (i > prefix.length()) hits.add(new String[]{
+                    e.substring(prefix.length(), i), e.substring(i + 1)});
+        }
+        java.util.Collections.sort(hits, (a, b) ->
+                Integer.parseInt(b[1]) - Integer.parseInt(a[1]));
+        for (String[] h : hits) { out.add(h[0]); if (out.size() >= 3) break; }
+        return out;
+    }
+    String applyCase(String corrected, String originalTyped, boolean wasShift) {
+        // Case comes from how the word was actually typed (checked by the
+        // caller against the field), not from shift state at the space tap.
+        if (caps) return corrected.toUpperCase();
+        return corrected;
+    }
+    // Called when a word-ending char (space/punct) is about to commit.
+    // Returns true if it handled the commit (correction + ending).
+    boolean autocorrectCommit(String ending, boolean wasShift) {
+        String w = currentWord;
+        if (w.isEmpty() || sensitiveField()) return false;
+        String fixed = autocorrectFor(w);
+        InputConnection c = ic(); if (c == null) return false;
+        String prevBefore = prevWord;
+        if (fixed == null) {
+            learnWord(w);
+            recordBigram(prevBefore, w);
+            if (w.equals(suppressWord)) suppressWord = null;
+            prevWord = w;
+            return false;
+        }
+        String typed = w;
+        try {
+            CharSequence b = c.getTextBeforeCursor(w.length(), 0);
+            if (b == null || !b.toString().equalsIgnoreCase(w)) {
+                // Stale currentWord: never delete unrelated text.
+                TypingTools.Diag.log("autocorrect aborted stale word="+w+" field="+(b==null?"null":b));
+                syncFromField(); return false;
+            }
+            typed = b.toString();
+        } catch (Exception ignored) { return false; }
+        String out = fixed;
+        if (typed.length() > 1 && typed.equals(typed.toUpperCase()) && !typed.equals(typed.toLowerCase()))
+            out = fixed.toUpperCase();
+        else if (!typed.isEmpty() && Character.isUpperCase(typed.charAt(0)))
+            out = Character.toUpperCase(fixed.charAt(0)) + fixed.substring(1);
+        else out = applyCase(fixed, w, wasShift);
+        c.beginBatchEdit(); try{c.deleteSurroundingText(w.length(), 0); c.commitText(out + ending, 1);}finally{c.endBatchEdit();} if(ending.equals(" ")){TypingTools.Diag.spaceCommit("autocorrect "+w+"->"+out); lastSpaceAt=System.currentTimeMillis(); lastWasCorrection=true;} TypingTools.Diag.log("correction "+w+" -> "+out+" ending=["+ending+"]");
+        lastOriginal = w; lastCorrected = out; lastEnding = ending;
+        String[] outParts = out.toLowerCase().split(" ");
+        recordBigram(prevBefore, outParts[0]);
+        prevWord = outParts[outParts.length - 1];
+        currentWord = "";
+        suppressWord = null;
+        sentenceStart = ending.equals(".") || ending.equals("!") || ending.equals("?");
+        if (flag("patch_autocap", true) && (ending.equals(".") || ending.equals("!") || ending.equals("?"))) shift = true;
+        if (view != null) { view.build(); view.invalidate(); }
+        return true;
+    }
+    static final java.util.Map<String,String[]> NEXT_WORD = new java.util.HashMap<>();
+    static {
+        NEXT_WORD.put("thank", new String[]{"you","you so much","for"});
+        NEXT_WORD.put("thanks", new String[]{"for","again","so much"});
+        NEXT_WORD.put("good", new String[]{"morning","night","luck"});
+        NEXT_WORD.put("how", new String[]{"are you","is","about"});
+        NEXT_WORD.put("are", new String[]{"you","we","they"});
+        NEXT_WORD.put("i", new String[]{"am","will","think"});
+        NEXT_WORD.put("going", new String[]{"to","home","out"});
+        NEXT_WORD.put("want", new String[]{"to","you","it"});
+        NEXT_WORD.put("see", new String[]{"you","it","you later"});
+        NEXT_WORD.put("love", new String[]{"you","it","this"});
+        NEXT_WORD.put("right", new String[]{"now","here","away"});
+        NEXT_WORD.put("for", new String[]{"real","you","sure"});
+        NEXT_WORD.put("you", new String[]{"are","know","too"});
+        NEXT_WORD.put("your", new String[]{"welcome","phone","house"});
+        NEXT_WORD.put("you're", new String[]{"welcome","right","good"});
+        NEXT_WORD.put("i'm", new String[]{"good","sorry","going"});
+        NEXT_WORD.put("it's", new String[]{"good","fine","okay"});
+        NEXT_WORD.put("that's", new String[]{"good","fine","right"});
+        NEXT_WORD.put("what", new String[]{"is","are","time"});
+        NEXT_WORD.put("where", new String[]{"are you","is","you at"});
+        NEXT_WORD.put("when", new String[]{"are","is","you"});
+        NEXT_WORD.put("why", new String[]{"not","is","are"});
+        NEXT_WORD.put("can", new String[]{"you","i","we"});
+        NEXT_WORD.put("could", new String[]{"you","be","i"});
+        NEXT_WORD.put("will", new String[]{"be","you","i"});
+        NEXT_WORD.put("would", new String[]{"you","be","love"});
+        NEXT_WORD.put("do", new String[]{"you","not","it"});
+        NEXT_WORD.put("did", new String[]{"you","it","not"});
+        NEXT_WORD.put("have", new String[]{"you","a","to"});
+        NEXT_WORD.put("has", new String[]{"been","to","it"});
+        NEXT_WORD.put("was", new String[]{"good","just","not"});
+        NEXT_WORD.put("were", new String[]{"you","going","there"});
+        NEXT_WORD.put("is", new String[]{"it","that","good"});
+        NEXT_WORD.put("it", new String[]{"is","was","will"});
+        NEXT_WORD.put("this", new String[]{"is","one","week"});
+        NEXT_WORD.put("that", new String[]{"is","was","sounds"});
+        NEXT_WORD.put("in", new String[]{"the","a","my"});
+        NEXT_WORD.put("on", new String[]{"the","my","it"});
+        NEXT_WORD.put("at", new String[]{"the","home","least"});
+        NEXT_WORD.put("to", new String[]{"the","be","go"});
+        NEXT_WORD.put("of", new String[]{"the","my","course"});
+        NEXT_WORD.put("with", new String[]{"you","me","the"});
+        NEXT_WORD.put("my", new String[]{"phone","house","bad"});
+        NEXT_WORD.put("me", new String[]{"know","too","out"});
+        NEXT_WORD.put("we", new String[]{"can","are","should"});
+        NEXT_WORD.put("they", new String[]{"are","were","have"});
+        NEXT_WORD.put("he", new String[]{"is","was","said"});
+        NEXT_WORD.put("she", new String[]{"is","was","said"});
+        NEXT_WORD.put("not", new String[]{"sure","yet","bad"});
+        NEXT_WORD.put("just", new String[]{"got","want","now"});
+        NEXT_WORD.put("so", new String[]{"much","good","far"});
+        NEXT_WORD.put("very", new String[]{"much","good","soon"});
+        NEXT_WORD.put("more", new String[]{"than","time","of"});
+        NEXT_WORD.put("all", new String[]{"good","the","day"});
+        NEXT_WORD.put("get", new String[]{"home","it","there"});
+        NEXT_WORD.put("got", new String[]{"it","you","home"});
+        NEXT_WORD.put("come", new String[]{"on","over","home"});
+        NEXT_WORD.put("let", new String[]{"me","us","it"});
+        NEXT_WORD.put("sounds", new String[]{"good","great","fun"});
+        NEXT_WORD.put("looks", new String[]{"good","great","like"});
+        NEXT_WORD.put("feel", new String[]{"like","good","better"});
+        NEXT_WORD.put("hope", new String[]{"you","it","so"});
+        NEXT_WORD.put("sorry", new String[]{"about","for","i"});
+        NEXT_WORD.put("please", new String[]{"let","send","help"});
+        NEXT_WORD.put("hello", new String[]{"there","how","everyone"});
+        NEXT_WORD.put("hey", new String[]{"there","how","you"});
+        NEXT_WORD.put("okay", new String[]{"sounds","thanks","cool"});
+        NEXT_WORD.put("yeah", new String[]{"i","that","sounds"});
+        NEXT_WORD.put("no", new String[]{"way","problem","worries"});
+        NEXT_WORD.put("yes", new String[]{"please","i","that"});
+        NEXT_WORD.put("home", new String[]{"now","soon","safe"});
+        NEXT_WORD.put("back", new String[]{"home","soon","to"});
+        NEXT_WORD.put("out", new String[]{"of","there","now"});
+        NEXT_WORD.put("up", new String[]{"to","now","with"});
+        NEXT_WORD.put("down", new String[]{"to","there","for"});
+        NEXT_WORD.put("over", new String[]{"there","here","to"});
+        NEXT_WORD.put("about", new String[]{"it","that","you"});
+        NEXT_WORD.put("after", new String[]{"that","work","school"});
+        NEXT_WORD.put("before", new String[]{"that","work","you"});
+        NEXT_WORD.put("because", new String[]{"i","it","you"});
+        NEXT_WORD.put("but", new String[]{"i","it","still"});
+        NEXT_WORD.put("and", new String[]{"then","i","you"});
+        NEXT_WORD.put("or", new String[]{"not","something","whatever"});
+        NEXT_WORD.put("if", new String[]{"you","it","i"});
+        NEXT_WORD.put("one", new String[]{"more","of","day"});
+        NEXT_WORD.put("two", new String[]{"more","of","days"});
+        NEXT_WORD.put("new", new String[]{"one","phone","game"});
+        NEXT_WORD.put("first", new String[]{"time","one","day"});
+        NEXT_WORD.put("last", new String[]{"night","time","week"});
+        NEXT_WORD.put("next", new String[]{"time","week","one"});
+        NEXT_WORD.put("little", new String[]{"bit","more","one"});
+        NEXT_WORD.put("big", new String[]{"deal","one","thanks"});
+    }
+    static final java.util.Map<String,String> EMOJI_WORDS = new java.util.HashMap<>();
+    static { String[][] ew = {{"fire","🔥"},{"love","❤️"},{"heart","💜"},{"cat","🐱"},{"dog","🐶"},
+        {"money","💸"},{"car","🚗"},{"drift","🏎️"},{"pizza","🍕"},{"coffee","☕"},{"sleep","😴"},
+        {"happy","😊"},{"laugh","😂"},{"cool","😎"},{"star","⭐"},{"moon","🌙"},{"sun","☀️"},
+        {"party","🎉"},{"game","🎮"},{"music","🎵"},{"pink","💖"},{"purple","💜"},{"sleek","◐"}};
+        for (String[] e : ew) EMOJI_WORDS.put(e[0], e[1]); }
+    static final String QUICK_PASTE = "\u0002paste";
+    int suggCount() { return SettingsCatalog.clampSuggCount(Prefs.i(this, "suggCount", 3)); }
+    List<String> suggestions() {
+        // Cached: drawKey asks per pill per frame, and the uncached version
+        // re-parsed the user dictionary and re-ran edit distance every time.
+        String udRaw = Prefs.sp(this).getString("userDict", "");
+        String bgRaw = Prefs.sp(this).getString("bigrams", "");
+        String stamp = currentWord + "|" + prevWord + "|" + sentenceStart + "|"
+                + (quickPasteValid() ? quickPasteText.hashCode() : 0) + "|"
+                + sensitiveField() + "|" + incognito() + "|"
+                + (udRaw == null ? 0 : udRaw.hashCode()) + "|"
+                + (bgRaw == null ? 0 : bgRaw.hashCode()) + "|"
+                + Prefs.suggestions(this) + "|" + flag("patch_prediction", true)
+                + "|" + flag("patch_autocorrect", true) + "|" + flag("patch_typed_word", true)
+                + "|" + flag("patch_expand", true) + "|" + flag("patch_grammar", true)
+                + "|" + flag("patch_calculator", true) + "|" + flag("patch_emoji_predict", true)
+                + "|" + flag("patch_per_app", true) + "|" + flag("patch_quick_paste", true);
+        if (suggCache != null && stamp.equals(suggCacheStamp)) return suggCache;
+        List<String> out = computeSuggestions();
+        if (Prefs.b(this, "dev_typing_debug", false)) {
+            boolean sens = sensitiveField();
+            if (sens) {
+                devTyping = "sensitive field: word state hidden, protections active";
+            } else {
+                StringBuilder ann = new StringBuilder();
+                for (String w : out) {
+                    if (ann.length() > 0) ann.append(", ");
+                    String src = w.equals(QUICK_PASTE) ? "quick-paste"
+                        : w.startsWith("\uFF0B") ? "typed-word"
+                        : w.startsWith("\u2713 ") ? "autocorrect"
+                        : currentWord.isEmpty() ? "next-word" : "completion";
+                    ann.append(w.equals(QUICK_PASTE) ? "<paste chip>" : w)
+                       .append(" [").append(src).append("]");
+                }
+                String decision = "no word being typed";
+                if (!currentWord.isEmpty() && flag("patch_autocorrect", true)) {
+                    java.util.List<String> cands = correctionCandidates(currentWord);
+                    decision = cands.isEmpty() ? "no correction candidates"
+                        : correctionIsConfident(currentWord, cands)
+                            ? "confident fix: " + cands.get(0)
+                            : "not confident, candidates in top bar: " + cands;
+                }
+                devTyping = "current='" + currentWord + "' prev='" + prevWord
+                    + "' sentenceStart=" + sentenceStart
+                    + "\nsuggestions: " + ann
+                    + "\nautocorrect: " + decision
+                    + "\nuserDictWords=" + userDict().size()
+                    + " dictWords=" + DICT.length;
+            }
+            devClipState = "quickPaste=" + quickPasteValid()
+                + (quickPasteValid()
+                    ? " ageMs=" + (System.currentTimeMillis() - quickPasteAt) : "")
+                + " clipCount=" + clipHistory().size()
+                + " pinned=" + pinnedClips().size()
+                + " inlineChips=" + devInlineChips
+                + " sensitiveField=" + sens
+                + " incognito=" + incognito();
+        }
+        suggCache = out;
+        suggCacheStamp = stamp;
+        return out;
+    }
+    List<String> computeSuggestions() {
+        List<String> out = new ArrayList<>();
+        if (sensitiveField()) { out.add("\uD83D\uDD11 autofill ready"); return out; }
+        if (incognito()) { out.add("\uD83D\uDD76 Incognito"); return out; }
+        if (flag("patch_grammar", true) && !prevWord.isEmpty() && prevWord.equals(currentWord)
+                && currentWord.length() >= 2) { out.add("\u26A0 double word"); return out; }
+        if (flag("patch_calculator", true)) {
+            Double r = calcFromField();
+            if (r != null) {
+                String v = (r == Math.floor(r)) ? String.valueOf(r.longValue()) : String.valueOf(r);
+                out.add("=" + v);
+                return out;
+            }
+        }
+        boolean suggOff = !Prefs.suggestions(this);
+        if (!suggOff && flag("patch_per_app", true)) {
+            try { EditorInfo ei = getCurrentInputEditorInfo();
+                String no = Prefs.sp(this).getString("noSuggestApps", "");
+                if (ei != null && ei.packageName != null && no != null
+                        && ("," + no + ",").contains("," + ei.packageName + ",")) suggOff = true;
+            } catch (Exception ignored) {}
+        }
+        // Nothing being typed: quick paste first (if you just copied
+        // something), then next-word prediction. Quick paste is a
+        // clipboard feature, so it shows even with suggestions off.
+        if (currentWord.isEmpty()) {
+            if (quickPasteValid()) out.add(QUICK_PASTE);
+            if (!suggOff && flag("patch_prediction", true)) {
+                if (sentenceStart) {
+                    for (String w : new String[]{"I", "The", "Thanks"})
+                        if (out.size() < suggCount()) out.add(w);
+                } else {
+                    for (String w : learnedNext(prevWord))
+                        if (!out.contains(w) && out.size() < suggCount()) out.add(w);
+                    String[] next = NEXT_WORD.get(prevWord);
+                    if (next != null) for (String w : next)
+                        if (!out.contains(w) && out.size() < suggCount()) out.add(w);
+                    for (String w : new String[]{"the", "and", "to"})
+                        if (!out.contains(w) && out.size() < suggCount()) out.add(w);
+                }
+            }
+            return TypingTools.dedupe(out,suggCount());
+        }
+        if (suggOff) return out;
+        if (flag("patch_emoji_predict", true)) {
+            String em = EMOJI_WORDS.get(currentWord);
+            if (em != null) out.add(em);
+        }
+        List<String> cands = flag("patch_autocorrect", true)
+                ? correctionCandidates(currentWord) : new ArrayList<>();
+        String fix = correctionIsConfident(currentWord, cands) && !cands.isEmpty()
+                ? cands.get(0) : null;
+        String alt = expansionAlt(currentWord);
+        // Your typed word itself, first in the top bar like Gboard.
+        // Tap it to put it in your dictionary and keep it exactly as typed.
+        if (flag("patch_typed_word", true) && currentWord.length() >= 2
+                && currentWord.matches("[a-z']+")) {
+            java.util.Map<String,Integer> ud = userDict();
+            boolean mine = ud.containsKey(currentWord) && ud.get(currentWord) >= 90;
+            out.add(mine ? "\u201c" + currentWord + "\u201d" : "\uFF0B" + currentWord);
+        }
+        if (fix != null && !out.contains("\u2713 " + fix)) out.add("\u2713 " + fix);
+        // Completions next: with only a few letters typed, "hel" wants
+        // hello/help, not loose corrections of the fragment itself.
+        // Corrections only fill leftover slots (full-word typos like
+        // keybord have no completions, so they still surface).
+        if (flag("patch_prediction", true)) {
+            for (String w : completionCandidates(currentWord)) {
+                if (out.size() >= suggCount()) break;
+                if (!w.equals(fix) && !out.contains(w)) out.add(w);
+            }
+        }
+        if (alt != null && !alt.equals(fix) && out.size() < suggCount() && !out.contains(alt)) out.add(alt);
+        for (String cand : cands) {
+            if (out.size() >= suggCount()) break;
+            if (!cand.equals(fix) && !out.contains(cand)) out.add(cand);
+        }
+        return TypingTools.dedupe(out,suggCount());
+    }
+    Double calcFromField() {
+        try {
+            InputConnection c = ic();
+            CharSequence before = c != null ? c.getTextBeforeCursor(24, 0) : null;
+            if (before == null) return null;
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("([0-9.]+[+\\-*/][0-9.]+)$").matcher(before.toString());
+            if (!m.find()) return null;
+            return calcExpr(m.group(1));
+        } catch (Exception e) { return null; }
+    }
+    void pickSuggestion(String w) {
+        InputConnection c = ic(); if (c == null) return;
+        if (w.equals(QUICK_PASTE)) {
+            if (!quickPasteValid()) return;
+            String text = quickPasteText;
+            quickPasteDismissed = text;
+            quickPasteText = null;
+            c.commitText(text, 1);
+            syncFromField();
+            mode = MODE_ALPHA;
+            if (view != null) view.refresh();
+            return;
+        }
+        if (w.startsWith("=")) {
+            // replace the whole expression before the cursor, not just the
+            // current word fragment
+            try {
+                CharSequence before = c.getTextBeforeCursor(24, 0);
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("([0-9.]+[+\\-*/][0-9.]+)$")
+                        .matcher(before == null ? "" : before.toString());
+                if (m.find()) c.deleteSurroundingText(m.group(1).length(), 0);
+                else if (currentWord.length() > 0) c.deleteSurroundingText(currentWord.length(), 0);
+            } catch (Exception ignored) {}
+            c.commitText(w.substring(1) + " ", 1);
+            currentWord = ""; sentenceStart = false;
+            if (view != null) view.invalidate();
+            return;
+        }
+        if (w.contains("Incognito") || w.contains("double word") || w.contains("autofill")) return;
+        String prevBefore = prevWord;
+        if (w.startsWith("\uFF0B")) { // typed word: add to your dictionary, keep as typed
+            String typed = w.substring(1);
+            addToDictionary(typed);
+            w = typed;
+        } else if (w.startsWith("\u201c") && w.endsWith("\u201d")) {
+            w = w.substring(1, w.length() - 1);
+        }
+        if (w.startsWith("\u2713 ")) w = w.substring(2);
+        // Delete exactly the typed word as it sits in the field. If the
+        // field no longer ends with it (cursor moved), resync and bail
+        // instead of eating unrelated characters.
+        boolean typedAllCaps = false;
+        if (currentWord.length() > 0) {
+            try {
+                CharSequence b = c.getTextBeforeCursor(currentWord.length(), 0);
+                if (b == null || !b.toString().toLowerCase().equals(currentWord)) {
+                    syncFromField();
+                    if (view != null) view.invalidate();
+                    return;
+                }
+                typedAllCaps = b.length() > 1
+                        && b.toString().equals(b.toString().toUpperCase())
+                        && !b.toString().equals(b.toString().toLowerCase());
+            } catch (Exception ignored) {}
+            c.deleteSurroundingText(currentWord.length(), 0);
+        }
+        String out = (shift || caps) && !w.isEmpty()
+                ? Character.toUpperCase(w.charAt(0)) + w.substring(1) : w;
+        if (caps || (typedAllCaps && flag("patch_keep_caps", true))) out = w.toUpperCase();
+        c.commitText(out + " ", 1);
+        String[] pw = out.toLowerCase().split(" ");
+        recordBigram(prevBefore, pw[0]);
+        if (pw.length > 1) recordBigram(pw[0], pw[1]);
+        prevWord = pw[pw.length - 1];
+        currentWord = "";
+        sentenceStart = false;
+        if (shift && !caps) shift = false;
+        if (view != null) view.invalidate();
+    }
+    String glideWord(String path) {
+        if (path.length() < 3) return null;
+        String best = null; int bestScore = -1;
+        char first = path.charAt(0), last = path.charAt(path.length() - 1);
+        for (String w : DICT) {
+            if (w.length() < 3 || w.charAt(0) != first || w.charAt(w.length() - 1) != last) continue;
+            int j = 0;
+            for (int i = 0; i < path.length() && j < w.length(); i++) if (path.charAt(i) == w.charAt(j)) j++;
+            if (j == w.length()) {
+                int score = w.length() * 2 - Math.abs(path.length() - w.length());
+                if (score > bestScore) { bestScore = score; best = w; }
+            }
+        }
+        return best;
+    }
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    boolean incognito(){return Prefs.b(this,"patch_incognito",false)||Prefs.b(this,"patch_always_incognito",false);}
+    boolean flag(String k,boolean d){return Prefs.b(this,k,d);}
+    String expandSnippet(String w){
+        if(!flag("patch_snippets",true))return null;
+        java.text.SimpleDateFormat df=new java.text.SimpleDateFormat("MMM d, yyyy",java.util.Locale.US);
+        java.text.SimpleDateFormat tf=new java.text.SimpleDateFormat("h:mm a",java.util.Locale.US);
+        if(w.equals(";date"))return df.format(new java.util.Date());
+        if(w.equals(";time"))return tf.format(new java.util.Date());
+        if(w.equals(";sig"))return "- Cali";
+        if(w.equals(";clip")){String t=primaryClipText();return t==null?"":t;}
+        String raw=Prefs.sp(this).getString("snippets","");
+        if(raw!=null)for(String line:raw.split("\n")){int eq=line.indexOf('=');if(eq>0&&line.substring(0,eq).trim().equals(w))return line.substring(eq+1);}
+        return null;
+    }
+    Double calcExpr(String expr){
+        try{expr=expr.replace("x","*").replace("÷","/");
+            if(!expr.matches("[0-9.]+[+\\-*/][0-9.]+"))return null;
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("([0-9.]+)([+\\-*/])([0-9.]+)").matcher(expr);
+            if(!m.matches())return null;double a=Double.parseDouble(m.group(1)),b=Double.parseDouble(m.group(3));
+            switch(m.group(2)){case "+":return a+b;case "-":return a-b;case "*":return a*b;case "/":return b==0?null:a/b;}
+        }catch(Exception ignored){}return null;
+    }
+
+    void startVoice() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            toast("microphone is off. turn it on in sleekboard");
+            try {
+                Intent i = new Intent(this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            toast("no voice typing on this phone");
+            return;
+        }
+        try {
+            if (recognizer != null) recognizer.destroy();
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle p) { toast("listening..."); }
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float v) {}
+                public void onBufferReceived(byte[] b) {}
+                public void onEndOfSpeech() {}
+                public void onError(int e) { toast("voice broke (error " + e + "), check your microphone and retry"); }
+                public void onResults(Bundle r) {
+                    ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (m != null && !m.isEmpty()){String t=m.get(0).trim();
+                    if(flag("patch_voice_commands",true)){
+                        t=t.replaceAll("(?i)\\bnew line\\b","\n").replaceAll("(?i)\\bperiod\\b",".")
+                           .replaceAll("(?i)\\bcomma\\b",",").replaceAll("(?i)\\bquestion mark\\b","?")
+                           .replaceAll("(?i)\\bexclamation mark\\b","!").replaceAll("(?i)\\bcolon\\b",":")
+                           .replace(" .",".").replace(" ,",",").replace(" ?","?").replace(" !","!").trim();}if(flag("patch_voice_punct",true)&&!t.isEmpty()){t=Character.toUpperCase(t.charAt(0))+t.substring(1);if(!".!?".contains(t.substring(t.length()-1)))t+=".";}commit(t+" ");if(flag("patch_voice_beep",false))try{android.media.ToneGenerator tg=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,60);tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP,120);}catch(Exception ignored){}}
+                    else toast("did not catch that, again?");
+                }
+                public void onPartialResults(Bundle r) {}
+                public void onEvent(int t, Bundle p) {}
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            recognizer.startListening(i);
+        } catch (Exception e) {
+            toast("voice won't start: " + e.getMessage());
+        }
+    }
+    void showPicker() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showInputMethodPicker();
+    }
+    void buzz() {
+        if(flag("patch_sound",false))try{android.media.AudioManager am=(android.media.AudioManager)getSystemService(Context.AUDIO_SERVICE);if(am!=null)am.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, Math.max(0,Math.min(100,Prefs.i(this,"soundVolume",50)))/100f);}catch(Exception ignored){}
+        if (!Prefs.vibrate(this)) return;
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null) return;
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(10, Math.max(1,Math.min(255,Prefs.i(this,"vibIntensity",120)))));
+            else v.vibrate(10);
+        } catch (Exception ignored) {}
+    }
+
+    // ================= Keyboard view =================
+    static class Key {
+        String label, sub, id, data; float w = 1f; RectF rect = new RectF();
+        Key(String label, String id) { this.label = label; this.id = id; }
+        Key(String label, String id, float w) { this.label = label; this.id = id; this.w = w; }
+        Key sub(String s) { sub = s; return this; }
+    }
+
+    class KbView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        List<List<Key>> rows = new ArrayList<>();
+        List<Key> toolbar = new ArrayList<>();
+        List<Key> toolbar2 = new ArrayList<>();
+        boolean toolbarExpanded = false;
+        int toolbarPage = 0, emojiCat = 0;
+        // ---- hub panel state (v0.15.4) ----
+        int hubTab = 0, hubPage = 0;
+        boolean hubClipSettings = false;
+        String hubQuery = "";
+        int hubSearchTarget = -1; // 0 clipboard, 1 emoji
+        int snippetStage = -1; // 0 shortcut, 1 value
+        String snippetShortcut = "", snippetValue = "", snippetOriginal = null;
+        boolean hubEditing() { return hubSearchTarget >= 0 || snippetStage >= 0; }
+        boolean hubToolbar() {
+            return flag("patch_hub_toolbar", true)
+                && HubTools.toolbarMode(Prefs.sp(getContext()).contains("toolbarStyle")
+                    ? Prefs.i(getContext(), "toolbarStyle", 0) : null)
+                    == HubTools.TOOLBAR_HUB;
+        }
+        boolean gboardToolbar() {
+            return flag("patch_hub_toolbar", true)
+                && HubTools.toolbarMode(Prefs.sp(getContext()).contains("toolbarStyle")
+                    ? Prefs.i(getContext(), "toolbarStyle", 0) : null)
+                    == HubTools.TOOLBAR_GBOARD;
+        }
+        java.util.List<float[]> glidePts = new ArrayList<>();
+        Key pressed = null;
+        Key downKey = null;
+        // Stuck-preview safety: last touch time + preview proximity +
+        // a watchdog that force-clears pressed state if UP/CANCEL is
+        // ever lost (system gesture, focus steal, rollover leak).
+        long lastTouchAt = 0;
+        boolean previewNear = true;
+        Runnable pressedWatchdog;
+        // Extra fingers (two-thumb typing): pointerId -> key. The primary
+        // pointer keeps the full gesture logic; extra pointers commit
+        // simple taps so overlapping presses are never swallowed.
+        final java.util.HashMap<Integer, Key> extraPointers = new java.util.HashMap<>();
+        final java.util.HashMap<Integer, Long> pointerDownAt = new java.util.HashMap<>();
+        final TypingTools.CommitOrder commitOrder = new TypingTools.CommitOrder();
+        boolean cursorMoved = false; float spaceAccum = 0;
+        final java.util.HashMap<Integer,Key> pointerKeys=new java.util.HashMap<>();
+        final java.util.ArrayList<Object[]> pendingTaps=new java.util.ArrayList<>();
+        final java.util.HashMap<String,RectF> lastRectById=new java.util.HashMap<>();
+        Runnable flushPending;
+        String layoutSig = "";
+        final java.util.ArrayList<float[]> devTouches = new java.util.ArrayList<>();
+        List<String> drawnSugg = null;
+        // ---- key-press animation state ----
+        // One entry per animating key, keyed by key id (not object), so
+        // rapid two-thumb typing animates every press and a rebuild of
+        // the key rows cannot orphan the release-settle animation.
+        // Capped, cleaned up by the ticker, cancelled on hide/detach.
+        class Anim {
+            String id; String label; RectF cell = new RectF();
+            long start, release; int stepColor; boolean toolbar;
+        }
+        final java.util.ArrayList<Anim> anims = new java.util.ArrayList<>();
+        boolean animRunning = false;
+        final Rect dirtyRect = new Rect();
+        final RectF scratch = new RectF(), scratch2 = new RectF();
+        final Path scratchPath = new Path();
+        android.graphics.LinearGradient gradCache = null;
+        int gradA = 0, gradB = 0; float gradW = 0;
+        final Matrix gradMatrix = new Matrix();
+        // Config snapshot, refreshed once per draw instead of per key.
+        int cfgStyle = 0, cfgColorMode = 0, cfgAnimColor = 0xFFA78BFA;
+        float cfgIntensity = 1f, cfgAnimGlow = 1f;
+        boolean cfgAnimOn = true, cfgAnimToolbar = true, cfgAnimRelease = true;
+        int[] cfgPalette = Prefs.ANIM_PALETTES[0];
+        int cfgRainbow = 0;
+        void snapshotAnimConfig(int[] col) {
+            cfgStyle = Math.max(0, Math.min(18, Prefs.i(getContext(), "animStyle", 0)));
+            cfgAnimOn = flag("patch_key_anim", true) && cfgStyle != 12;
+            cfgAnimToolbar = flag("patch_anim_toolbar", true);
+            cfgAnimRelease = flag("patch_anim_release", true);
+            cfgColorMode = Math.max(0, Math.min(3, Prefs.i(getContext(), "animColorMode", 0)));
+            cfgAnimColor = Prefs.i(getContext(), "animColor", 0xFFA78BFA);
+            cfgIntensity = Math.max(0, Math.min(200, Prefs.i(getContext(), "animIntensity", 100))) / 100f;
+            cfgAnimGlow = Math.max(0, Math.min(200, Prefs.i(getContext(), "animGlow", 100))) / 100f;
+            int pal = Math.max(0, Math.min(Prefs.ANIM_PALETTES.length - 1,
+                    Prefs.i(getContext(), "animPalette", 0)));
+            cfgPalette = Prefs.ANIM_PALETTES[pal];
+            cfgRainbow = AppearanceTools.hsv(
+                    (System.currentTimeMillis() / 6f) % 360f, 0.75f, 1f);
+        }
+        int animStyle() { return cfgStyle; }
+        int animStep = 0;
+        long animDuration() {
+            return AppearanceTools.animDurationMs(Prefs.i(getContext(), "animSpeed", 100));
+        }
+        Anim animFor(Key k) {
+            for (Anim a : anims) if (a.id.equals(k.id)) return a;
+            return null;
+        }
+        float animProgress(Anim a) {
+            if (a == null || !cfgAnimOn) return 0f;
+            if (a.toolbar && !cfgAnimToolbar) return 0f;
+            return AppearanceTools.animProgress(a.start, a.release,
+                    System.currentTimeMillis(), animDuration(), cfgAnimRelease);
+        }
+        boolean animsAlive() {
+            if (!cfgAnimOn) return false;
+            long now = System.currentTimeMillis(), dur = animDuration();
+            for (Anim a : anims)
+                if (AppearanceTools.animAlive(a.start, a.release, now, dur,
+                        cfgAnimRelease, pressed != null && pressed.id.equals(a.id)))
+                    return true;
+            return false;
+        }
+        int animColor(Key k, Anim a, int[] col) {
+            if (cfgStyle == 14 || cfgStyle == 16)
+                return a != null && a.stepColor != 0 ? a.stepColor : col[5];
+            if (cfgStyle == 15)
+                return AppearanceTools.hsv(Math.floorMod(
+                        (k.label == null ? 0 : k.label.hashCode()) * 47
+                        + (int) (k.rect.centerX() / 3f), 360), 0.72f, 1f);
+            if (cfgStyle == 9 || cfgColorMode == 2)
+                return AppearanceTools.hsv((System.currentTimeMillis() / 6f
+                        + k.rect.centerX() / 4f) % 360f, 0.75f, 1f);
+            if (cfgColorMode == 1) return cfgAnimColor;
+            if (cfgColorMode == 3)
+                return a != null && a.stepColor != 0 ? a.stepColor : col[5];
+            return col[5];
+        }
+        void startAnim(Key k) {
+            if (k == null) return;
+            snapshotAnimConfig(null);
+            if (!cfgAnimOn) return;
+            boolean isTb = toolbar.contains(k) || toolbar2.contains(k);
+            if (isTb && !cfgAnimToolbar) return;
+            animStep++;
+            if (!Prefs.b(getContext(), "dev_multi_anim", true)) anims.clear();
+            Anim a = animFor(k);
+            if (a == null) {
+                if (anims.size() >= 8) anims.remove(0);
+                a = new Anim(); a.id = k.id; anims.add(a);
+            }
+            a.label = k.label; a.cell.set(k.rect); a.toolbar = isTb;
+            a.start = System.currentTimeMillis(); a.release = 0;
+            a.stepColor = AppearanceTools.paletteStepColor(cfgPalette, animStep);
+            startAnimTicker();
+        }
+        void releaseAnim(Key k) {
+            if (k == null) return;
+            Anim a = animFor(k);
+            if (a != null && a.release == 0) {
+                a.release = System.currentTimeMillis();
+                startAnimTicker();
+            }
+        }
+        void releaseAllAnims() {
+            long now = System.currentTimeMillis();
+            for (Anim a : anims) if (a.release == 0) a.release = now;
+            startAnimTicker();
+        }
+        final Runnable animTicker = new Runnable() {
+            public void run() { tickAnims(); }
+        };
+        void startAnimTicker() {
+            if (anims.isEmpty()) return;
+            // One ticker chain ever: re-posting replaces any pending
+            // tick, so a removed callback can never strand animRunning
+            // true with anims frozen on screen.
+            handler.removeCallbacks(animTicker);
+            animRunning = true;
+            handler.post(animTicker);
+        }
+        void tickAnims() {
+            {
+                    snapshotAnimConfig(null);
+                    long now = System.currentTimeMillis(), dur = animDuration();
+                    dirtyRect.setEmpty();
+                    java.util.Iterator<Anim> it = anims.iterator();
+                    while (it.hasNext()) {
+                        Anim a = it.next();
+                        boolean alive = cfgAnimOn && AppearanceTools.animAlive(
+                                a.start, a.release, now, dur, cfgAnimRelease,
+                                pressed != null && pressed.id.equals(a.id));
+                        // Repaint only the animating cells (plus room for
+                        // halo/sparkles), never the whole keyboard. Top
+                        // pad must cover the key preview popup (58dp
+                        // above the key) or its top strip ghosts after
+                        // a partial repaint.
+                        int pad = (int) dp(34), padTop = (int) dp(66);
+                        dirtyRect.union((int) a.cell.left - pad, (int) a.cell.top - padTop,
+                                (int) a.cell.right + pad, (int) a.cell.bottom + pad);
+                        if (!alive) it.remove();
+                    }
+                    if (!dirtyRect.isEmpty()) {
+                        devTickerInvalidates++;
+                        if (Prefs.b(getContext(), "dev_partial_repaint", true))
+                            invalidate(dirtyRect);
+                        else invalidate();
+                    }
+                    if (!anims.isEmpty()) handler.postDelayed(animTicker, 16);
+                    else animRunning = false;
+            }
+        }
+        // Release only when no other finger still holds this key id
+        // (two fingers on one key must not settle the held animation).
+        void releaseAnimIfUnheld(Key k) {
+            if (k == null) return;
+            if (pressed != null && pressed.id.equals(k.id)) return;
+            for (Key held : extraPointers.values())
+                if (held.id.equals(k.id)) return;
+            releaseAnim(k);
+        }
+        // Single exit for pressed/preview/highlight state. Every
+        // gesture end, hide, rotation and watchdog path goes here so
+        // nothing can stay displayed after the finger is gone.
+        void clearPressedState() {
+            cancelTimers();
+            pressed = null; downKey = null; previewNear = true;
+            extraPointers.clear(); pointerKeys.clear();
+            pointerDownAt.clear();
+            releaseAllAnims();
+            invalidate();
+        }
+        void armPressedWatchdog() {
+            if (pressedWatchdog != null)
+                handler.removeCallbacks(pressedWatchdog);
+            pressedWatchdog = new Runnable() {
+                public void run() {
+                    if (pressed == null && extraPointers.isEmpty()) return;
+                    // Held backspace repeat is a legit long hold.
+                    if (repeatDel == null
+                            && System.currentTimeMillis() - lastTouchAt > 5000) {
+                        clearPressedState();
+                        return;
+                    }
+                    handler.postDelayed(this, 500);
+                }
+            };
+            handler.postDelayed(pressedWatchdog, 500);
+        }
+        void cancelTransientState() {
+            cancelTimers();
+            pressed = null; downKey = null;
+            gliding = false; glidePath = ""; glidePts.clear();
+            extraPointers.clear(); pointerDownAt.clear(); pointerKeys.clear(); pendingTaps.clear();
+            anims.clear(); animRunning = false; previewNear = true;
+            handler.removeCallbacksAndMessages(null);
+            invalidate();
+        }
+        @Override protected void onDetachedFromWindow() {
+            cancelTransientState();
+            super.onDetachedFromWindow();
+        }
+        float easeOut(float t) { return AppearanceTools.easeOut(t); }
+        float easeBounce(float t) {
+            float n1 = 7.5625f, d1 = 2.75f;
+            if (t < 1 / d1) return n1 * t * t;
+            if (t < 2 / d1) return n1 * (t -= 1.5f / d1) * t + 0.75f;
+            if (t < 2.5f / d1) return n1 * (t -= 2.25f / d1) * t + 0.9375f;
+            return n1 * (t -= 2.625f / d1) * t + 0.984375f;
+        }
+        float downX, downY, lastX;
+        long downTime, lastShiftTap = 0;
+        boolean longFired = false, gliding = false;
+        String glidePath = "";
+        int emojiPage = 0;
+        Runnable repeatDel, longPress;
+        boolean delHandled = false; // delete already fired on press-down
+        long repeatStartAt = 0, repeatNextAt = 0, repeatLastBuzz = 0;
+        double repeatCarry = 0;
+
+        KbView(Context c) { super(c); setBackgroundColor(Prefs.colors(c)[0]); }
+        float dp(float v) { return v * getResources().getDisplayMetrics().density; }
+        void refresh() { build(); requestLayout(); invalidate(); }
+        // Nav reserve is an inset layer under the user's own bottom
+        // offset / floating lift, each counted exactly once. Custom
+        // position prefs are read, never rewritten, here.
+        int navOverride() {
+            return Math.max(0, Math.min(2,
+                    Prefs.i(getContext(), "navModeOverride", 0)));
+        }
+        float navBottomReservePx() {
+            return NavTools.bottomReservePx(NavTools.lastSnapshot,
+                    navOverride(),
+                    getResources().getDisplayMetrics().density);
+        }
+        float effectiveBottomPadPx() {
+            int lift = flag("patch_floating", false)
+                    ? Math.max(0, Prefs.i(getContext(), "floatLift", 24)) : 0;
+            return NavTools.effectiveBottomPadPx(NavTools.lastSnapshot,
+                    navOverride(),
+                    getResources().getDisplayMetrics().density,
+                    (int) dp(Math.max(0, Prefs.bottom(getContext()))),
+                    (int) dp(lift));
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec);
+            float base = (Prefs.numberRow(getContext()) && (mode == MODE_ALPHA || mode == MODE_HUB) ? 300 : 262) + (mode==MODE_ALPHA&&flag("patch_second_toolbar",false)?38:0)+(mode==MODE_ALPHA&&flag("patch_full_row",false)?38:0)+(mode==MODE_EMOJI&&flag("patch_favemoji",true)?38:0); if(flag("patch_accessibility",false))base*=1.12f;
+            float hpct = flag("patch_custom_height",true) ? Prefs.heightPct(getContext()) : 86;
+            boolean landscape = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+            if (landscape && flag("patch_land_height",true)) hpct = Prefs.i(getContext(), "landHeight", 70);
+            int h = (int) (dp(base * hpct / 100f) + dp(44) + (toolbarExpanded && flag("patch_toolbar_menu",true) ? dp(40) : 0) + effectiveBottomPadPx());
+            setMeasuredDimension(w, h);
+        }
+
+        List<Key> row(String chars, String subs) {
+            List<Key> r = new ArrayList<>();
+            for (int i = 0; i < chars.length(); i++) {
+                String ch = String.valueOf(chars.charAt(i));
+                Key k = new Key(ch, "char:" + ch);
+                if (subs != null && i < subs.length()) k.sub(String.valueOf(subs.charAt(i)));
+                r.add(k);
+            }
+            return r;
+        }
+
+        final String[] EMOJI = ("😀 😂 🤣 😊 😍 😘 😎 🤔 😴 😭 😡 🥳 😏 🙄 😬 🤯 👍 👎 👏 🙏 💪 🔥 ✨ 💯 ❤️ 💔 💖 💜 🖤 🤍 ⭐ 🌙 ☀️ 🌈 ⚡ ❄️ 🎉 🎮 🎵 🎧 🚗 🏎️ 💨 🛞 🔧 ⚙️ 🍔 🍕 🌮 🍟 🍺 ☕ 🍩 🐶 🐱 🦊 🐼 🦄 🐸 👀 💀 👻 🤖 👽 💩 🙈 🙉 🙊 😈 👑 💎 💸 📱 💻 ⌨️ 📷 🎬 🏆 🥇 ⚽ 🏀 🎲 🃏 🚀 🌎 🏠 ✈️ ⏰ 📅 ✅ ❌ ❓ ❗ 💬 💭 🔔 🔕").split(" ");
+
+        void build() {
+            layoutSig = ""; // new key objects need fresh bounds
+            rows = new ArrayList<>();
+            toolbar = new ArrayList<>();
+            toolbar2 = new ArrayList<>();
+            if (gboardToolbar() && !hubEditing()) {
+                // Gboard-style strip (default): menu, three suggestion
+                // pills, voice key, hide. Menu opens the hub panel
+                // (clips, emoji, snippets, tools). Original layout
+                // code, Sleek colors; no Google assets.
+                toolbar.add(new Key(mode == MODE_HUB ? "✕" : "✦", "hub"));
+                if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                if (flag("patch_voice", true))
+                    toolbar.add(new Key("🎤", "mic"));
+                toolbar.add(new Key("⌄", "hide"));
+            } else if (hubToolbar() || hubEditing()) {
+                // One-button hub: hub + suggestion pills +
+                // hide. Quick paste rides the pills, autofill chips
+                // have their own row above. No mad button row.
+                Key hub = new Key(mode == MODE_HUB ? "✕" : "✦", "hub");
+                if (hubEditing()) {
+                    String label = snippetStage >= 0
+                            ? (snippetStage == 0 ? "shortcut: " + snippetShortcut
+                                                 : "text: " + snippetValue)
+                            : "🔍 " + hubQuery;
+                    toolbar.add(new Key(label, "none", 3.4f));
+                    toolbar.add(new Key("clear", "hubclear", 1.2f));
+                    toolbar.add(new Key(snippetStage == 0 ? "next" : "done",
+                            "hubdone", 1.2f));
+                    toolbar.add(hub);
+                } else if (Prefs.i(getContext(), "hubPosition", 0) == 1) {
+                    if (!flag("patch_voice_compact", false) || quickPasteValid()) {
+                        for (int si = 0; si < suggCount(); si++)
+                            toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                    }
+                    if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                    toolbar.add(hub);
+                    toolbar.add(new Key("⌄", "hide"));
+                } else {
+                    toolbar.add(hub);
+                    if (incognito()) toolbar.add(new Key("🕶", "incognito"));
+                    if (!flag("patch_voice_compact", false) || quickPasteValid()) {
+                        for (int si = 0; si < suggCount(); si++)
+                            toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                    }
+                    toolbar.add(new Key("⌄", "hide"));
+                }
+            } else {
+            int tc=flag("patch_toolbar_count",true)?Math.max(3,Math.min(7,Prefs.i(getContext(),"toolbarCount",5))):5;
+            // Legacy pinned toolbar: icon cluster | prediction pills |
+            // ⋯ quick actions | hide. Count/order prefs preserved.
+            String[][] icons={{"😀","emoji","patch_emoji"},{"📋","clip","patch_clip_toolbar"},
+                    {"🎤","mic","patch_voice"},{"✂","snippets","patch_snippets"},
+                    {"⚙","settings","patch_backup"}};
+            if (flag("patch_toolbar_order",true)) {
+                int ord = Math.max(0, Math.min(2, Prefs.i(getContext(), "toolbarOrder", 0)));
+                if (ord == 1) icons = new String[][]{{"📋","clip","patch_clip_toolbar"},{"😀","emoji","patch_emoji"},{"🎤","mic","patch_voice"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
+                else if (ord == 2) icons = new String[][]{{"🎤","mic","patch_voice"},{"📋","clip","patch_clip_toolbar"},{"😀","emoji","patch_emoji"},{"✂","snippets","patch_snippets"},{"⚙","settings","patch_backup"}};
+            }
+            int slots=0;
+            for(String[] icn:icons){
+                if(slots>=tc-1)break;
+                boolean on = icn[1].equals("clip")
+                    ? (flag("patch_clip_toolbar",true) && flag("patch_clip_enhance",true))
+                    : flag(icn[2],true);
+                if(on){toolbar.add(new Key(icn[0],icn[1]));slots++;}
+            }
+            if(incognito())toolbar.add(new Key("🕶", "incognito"));
+            if(!flag("patch_voice_compact",false)||quickPasteValid()){for (int si = 0; si < suggCount(); si++) toolbar.add(new Key("", "sugg:" + si, 2.2f));}
+            if(flag("patch_toolbar_menu",true))toolbar.add(new Key(toolbarExpanded ? "✕" : "⋯", "toolbarmenu"));
+            toolbar.add(new Key("⌄", "hide"));
+            if (toolbarExpanded && flag("patch_toolbar_menu",true)) {
+                if (toolbarPage == 0) {
+                    toolbar2.add(new Key("All", "edit:all"));
+                    toolbar2.add(new Key("Copy", "edit:copy"));
+                    toolbar2.add(new Key("Cut", "edit:cut"));
+                    toolbar2.add(new Key("Paste", "edit:paste"));
+                    toolbar2.add(new Key("📋", "clip"));
+                    toolbar2.add(new Key("◀", "cursor:-1"));
+                    toolbar2.add(new Key("▶", "cursor:1"));
+                    toolbar2.add(new Key("⌦", "fwddel"));
+                    toolbar2.add(new Key("⚙", "settings"));
+                } else {
+                    if (flag("patch_undo_redo",true)) { toolbar2.add(new Key("↶", "undo")); toolbar2.add(new Key("↷", "redo")); }
+                    if (flag("patch_text_tools",true)) { toolbar2.add(new Key("AA", "case:upper")); toolbar2.add(new Key("aa", "case:lower")); toolbar2.add(new Key("Aa", "case:title")); }
+                    if (flag("patch_numpad",true)) toolbar2.add(new Key("123", "numpad"));
+                    if (flag("patch_kaomoji",true)) toolbar2.add(new Key("(^_^)", "kaomoji"));
+                    if (flag("patch_per_app",true)) toolbar2.add(new Key("🚫💡", "appoff"));
+                    toolbar2.add(new Key("🕶", "incognito"));
+                }
+            }
+            }
+
+            if (mode == MODE_HUB) {
+                buildHubRows();
+            } else if (mode == MODE_ALPHA) {
+                if(flag("patch_second_toolbar",false)&&flag("patch_toolbar_edit",true)){
+                    List<Key> er=new ArrayList<>();er.add(new Key("All","edit:all"));er.add(new Key("Copy","edit:copy"));er.add(new Key("Cut","edit:cut"));er.add(new Key("Paste","edit:paste"));er.add(new Key("◀","cursor:-1"));er.add(new Key("▶","cursor:1"));er.add(new Key("⌦","fwddel"));rows.add(er);}
+                if(flag("patch_full_row",false)){
+                    List<Key> fr=new ArrayList<>();fr.add(new Key("Esc","key:esc"));fr.add(new Key("Tab","char:\t"));fr.add(new Key("Ctrl","none"));fr.add(new Key("◀","cursor:-1"));fr.add(new Key("▲","cursor:up"));fr.add(new Key("▼","cursor:down"));fr.add(new Key("▶","cursor:1"));rows.add(fr);}
+                if (Prefs.numberRow(getContext())) rows.add(row("1234567890", null));
+                String[][] layouts = {{"qwertyuiop","asdfghjkl","zxcvbnm"},
+                    {"qwertzuiop","asdfghjkl","yxcvbnm"},
+                    {"azertyuiop","qsdfghjklm","wxcvbn"},
+                    {"',.pyfgcrl","aoeuidhtns",";qjkxbmwvz"},
+                    {"qwfpgjluy;","arstdhneio","zxcvbkm"}};
+                int li = flag("patch_layouts",true) ? Math.max(0, Math.min(4, Prefs.i(getContext(), "layoutIdx", 0))) : 0;
+                rows.add(row(layouts[li][0], "1234567890"));
+                rows.add(row(layouts[li][1], "@#$%&-+()"));
+                List<Key> r3 = new ArrayList<>();
+                r3.add(new Key(caps ? "⇪" : "⇧", "shift", 1.5f));
+                r3.addAll(row(layouts[li][2], null));
+                r3.add(new Key("⌫", "del", 1.5f));
+                rows.add(r3);
+                rows.add(bottomRow("?123", "sym"));
+            } else if (mode == MODE_SYM) {
+                if(flag("patch_custom_symbols",true))rows.add(row("★♥♪→←↑↓",null));
+                rows.add(row("1234567890", null));
+                rows.add(row("@#$%&-+()/", null));
+                List<Key> r3 = new ArrayList<>();
+                r3.add(new Key("=\\<", "sym2", 1.5f));
+                r3.addAll(row("*\"':;!?", null));
+                r3.add(new Key("⌫", "del", 1.5f));
+                rows.add(r3);
+                rows.add(bottomRow("ABC", "abc"));
+            } else if (mode == MODE_SYM2) {
+                rows.add(row("~`|•√π÷×¶", null));
+                rows.add(row("£¢€°^={}[]", null));
+                List<Key> r3 = new ArrayList<>();
+                r3.add(new Key("?123", "sym", 1.5f));
+                r3.addAll(row("©®™§_\\<>", null));
+                r3.add(new Key("⌫", "del", 1.5f));
+                rows.add(r3);
+                rows.add(bottomRow("ABC", "abc"));
+            } else if (mode == MODE_EMOJI) {
+                if (flag("patch_emoji_cats",true)) {
+                    List<Key> cr = new ArrayList<>();
+                    String[] cats = {"🕐","😀","❤️","🐶","🍕","🎮","⭐"};
+                    for (int i = 0; i < cats.length; i++)
+                        cr.add(new Key((emojiCat == i ? "●" : "") + cats[i], "emojicat:" + i));
+                    rows.add(cr);
+                }
+                if(flag("patch_favemoji",true)){
+                    String fav=Prefs.sp(getContext()).getString("favEmoji","🔥 😂 ❤️ 👍 💜 🖤 ✨ 💯");
+                    List<Key> fr=new ArrayList<>();fr.add(new Key("★","none",0.7f));
+                    for(String e:fav.split(" "))if(!e.isEmpty())fr.add(new Key(e,"char:"+e));
+                    rows.add(fr);}
+                String[] pool = EMOJI;
+                if (flag("patch_emoji_cats",true)) {
+                    String[][] catPool = {
+                        Prefs.sp(getContext()).getString("recentEmoji","🔥 😂 ❤️ 👍 💜").split(" "),
+                        "😀 😂 🤣 😊 😍 😘 😎 🤔 😴 😭 😡 🥳 😏 🙄 😬 🤯 🙈 🙉 🙊 😈 💀 👻 🤖 👽 👀".split(" "),
+                        "❤️ 💔 💖 💜 🖤 🤍 💙 💚 💛 🧡 🩷 ✨ ⭐ 🌙 ☀️ 🌈 ⚡ ❄️ 🔥 💯".split(" "),
+                        "🐶 🐱 🦊 🐼 🦄 🐸 🐵 🐷 🐮 🐔 🦉 🐢 🐙 🦋 🌸 🌵 🍀".split(" "),
+                        "🍔 🍕 🌮 🍟 🍺 ☕ 🍩 🍎 🍓 🍇 🥑 🍣 🍰 🧀".split(" "),
+                        "🎮 🎵 🎧 🚗 🏎️ 💨 🛞 🔧 ⚙️ 📱 💻 ⌨️ 📷 🎬 🏆 ⚽ 🏀 🎲 🚀 ✈️".split(" "),
+                        "👍 👎 👏 🙏 💪 🎉 👑 💎 💸 ⏰ 📅 ✅ ❌ ❓ ❗ 💬 🔔".split(" ")};
+                    pool = catPool[Math.max(0, Math.min(catPool.length - 1, emojiCat))];
+                }
+                int per = 32, pages = Math.max(1, (pool.length + per - 1) / per);
+                if (emojiPage >= pages) emojiPage = 0;
+                for (int r = 0; r < 4; r++) {
+                    List<Key> kr = new ArrayList<>();
+                    for (int i = 0; i < 8; i++) {
+                        int idx = emojiPage * per + r * 8 + i;
+                        String e = idx < pool.length ? pool[idx] : "";
+                        kr.add(new Key(e, e.isEmpty() ? "none" : "char:" + e));
+                    }
+                    rows.add(kr);
+                }
+                List<Key> b = new ArrayList<>();
+                b.add(new Key("ABC", "abc", 1.4f));
+                b.add(new Key("◀", "emojiprev", 1f));
+                b.add(new Key((emojiPage + 1) + "/" + pages, "none", 1.2f));
+                b.add(new Key("▶", "emojinext", 1f));
+                b.add(new Key("⌫", "del", 1.2f));
+                b.add(new Key("⏎", "enter", 1.4f));
+                rows.add(b);
+            } else if (mode == MODE_NUMPAD) {
+                rows.add(row("789", null)); rows.add(row("456", null)); rows.add(row("123", null));
+                List<Key> b = new ArrayList<>();
+                b.add(new Key("ABC", "abc", 1.4f)); b.add(new Key("0", "char:0", 1f));
+                b.add(new Key(".", "char:.", 0.8f)); b.add(new Key("⌫", "del", 1.2f));
+                b.add(new Key("⏎", "enter", 1.4f)); rows.add(b);
+            } else if (mode == MODE_KAOMOJI) {
+                String[][] faces = {{"(^_^)","(o_o)","(-_-)","(>_<)"},
+                    {"¯\\_(ツ)_/¯","(¬_¬)","(T_T)","(^o^)"},
+                    {"(◕‿◕)","(╯°□°)╯","ʕ•ᴥ•ʔ","(づ｡◕‿‿◕｡)づ"}};
+                for (String[] fr : faces) {
+                    List<Key> kr = new ArrayList<>();
+                    for (String f : fr) kr.add(new Key(f, "face:" + f, 1f));
+                    rows.add(kr);
+                }
+                List<Key> b = new ArrayList<>();
+                b.add(new Key("ABC", "abc", 1.4f)); b.add(new Key("😀", "emoji", 1f));
+                b.add(new Key("⌫", "del", 1.2f)); b.add(new Key("⏎", "enter", 1.4f)); rows.add(b);
+            } else if (mode == MODE_CLIP) {
+                List<Key> edit = new ArrayList<>();
+                edit.add(new Key("all", "edit:all", 1.4f));
+                edit.add(new Key("Copy", "edit:copy", 1f));
+                edit.add(new Key("Cut", "edit:cut", 1f));
+                edit.add(new Key("Paste", "edit:paste", 1f));
+                rows.add(edit);
+                List<String> h = new ArrayList<>();
+                if(flag("patch_clip_pin",true))for(String x:pinnedClips())h.add("★ "+x);
+                for(String x:clipHistory())if(!pinnedClips().contains(x))h.add(x);
+                if (h.isEmpty()) {
+                    List<Key> r = new ArrayList<>();
+                    r.add(new Key("nothing copied yet", "none", 1f));
+                    rows.add(r);
+                } else {
+                    for (int i = 0; i < Math.min(4, h.size()); i++) {
+                        String raw = h.get(i);
+                        String s = raw.replace("\n", " ");
+                        String label = s.length() > 42 ? s.substring(0, 42) + "…" : s;
+                        if (flag("patch_clip_labels",true)) label = (i + 1) + ". " + label;
+                        List<Key> r = new ArrayList<>();
+                        Key pk = new Key("📋 " + label, "paste:" + i, 1f);
+                        pk.data = raw.startsWith("★ ") ? raw.substring(2) : raw;
+                        r.add(pk);
+                        rows.add(r);
+                    }
+                }
+                List<Key> b = new ArrayList<>();
+                b.add(new Key("ABC", "abc", 1.4f));
+                b.add(new Key("clear history", "clipclear", 2f));
+                b.add(new Key("⌫", "del", 1.2f));
+                b.add(new Key("⏎", "enter", 1.4f));
+                rows.add(b);
+            }
+        }
+
+        // ---------- hub panel (v0.15.4) ----------
+        // One button opens Clipboard / Emoji / Snippets / Tools /
+        // Settings inside the keyboard. Same height, same position
+        // prefs, same nav bottom pad as typing — opening the hub never
+        // moves the keyboard.
+        final String[] HUB_TABS = {"📋 clips", "😀 emoji", "✂ snips", "🛠 tools", "⚙ set"};
+        Key hubKey(String label, String id, float w) {
+            return new Key(label, id, w);
+        }
+        List<Key> hubRow(Key... keys) {
+            List<Key> r = new ArrayList<>();
+            for (Key k : keys) r.add(k);
+            return r;
+        }
+        void buildHubRows() {
+            hubTab = HubTools.clampHubTab(hubTab);
+            List<Key> tabs = new ArrayList<>();
+            for (int i = 0; i < HUB_TABS.length; i++)
+                tabs.add(new Key((hubTab == i ? "● " : "") + HUB_TABS[i],
+                        "hubtab:" + i));
+            rows.add(tabs);
+            if (hubTab == 0) hubClipboardRows();
+            else if (hubTab == 1) hubEmojiRows();
+            else if (hubTab == 2) hubSnippetRows();
+            else if (hubTab == 3) hubToolsRows();
+            else hubSettingsRows();
+            rows.add(hubRow(
+                    hubKey("ABC", "abc", 1.4f),
+                    hubKey("⌫", "del", 1.2f),
+                    hubKey("space", "space", 2.2f),
+                    hubKey("⏎", "enter", 1.4f)));
+        }
+        void hubClipboardRows() {
+            if (hubClipSettings) { hubClipSettingsRows(); return; }
+            List<HubTools.Clip> all = clipEntries();
+            // Pinned first, then history, both newest-first.
+            List<HubTools.Clip> sorted = new ArrayList<>();
+            for (HubTools.Clip c : all) if (c.pinned) sorted.add(c);
+            for (HubTools.Clip c : all) if (!c.pinned) sorted.add(c);
+            List<HubTools.Clip> shown = HubTools.searchClips(sorted,
+                    hubSearchTarget == 0 ? "" : hubQuery);
+            int per = 3;
+            hubPage = HubTools.clampPage(hubPage, shown.size(), per);
+            int pages = HubTools.pageCount(shown.size(), per);
+            rows.add(hubRow(
+                    hubKey(hubQuery.isEmpty() ? "🔍 search" : "🔍 " + hubQuery,
+                            "hubsearch:0", 2.4f),
+                    hubKey("⚙ keep", "hubclipsettings", 1.2f),
+                    hubKey("◀", "hubprev", 0.7f),
+                    hubKey((hubPage + 1) + "/" + pages, "none", 0.8f),
+                    hubKey("▶", "hubnext", 0.7f)));
+            if (shown.isEmpty()) {
+                rows.add(hubRow(hubKey(hubQuery.isEmpty()
+                        ? "nothing copied yet" : "no clips match that",
+                        "none", 1f)));
+                rows.add(hubRow(hubKey(
+                        "copy something and it lands here. pins stay, "
+                        + "sensitive clips never do", "none", 1f)));
+                rows.add(hubRow(hubKey("", "none", 1f)));
+                return;
+            }
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < per; i++) {
+                int idx = hubPage * per + i;
+                if (idx >= shown.size()) {
+                    rows.add(hubRow(hubKey("", "none", 1f)));
+                    continue;
+                }
+                HubTools.Clip c = shown.get(idx);
+                String preview = c.text.replace("\n", " ").trim();
+                if (preview.length() > 44) preview = preview.substring(0, 44) + "…";
+                String label = (c.pinned ? "★ " : "")
+                        + HubTools.clipAge(c.at, now) + "  " + preview;
+                Key paste = hubKey(label, "hubpaste", 5f);
+                paste.data = c.text;
+                Key pin = hubKey(c.pinned ? "★" : "☆", "hubpin", 0.8f);
+                pin.data = c.text;
+                Key del = hubKey("🗑", "hubclipdel", 0.8f);
+                del.data = c.text;
+                rows.add(hubRow(paste, pin, del));
+            }
+        }
+        void hubClipSettingsRows() {
+            int ri = HubTools.retentionIndex(clipRetentionH());
+            hubPage = HubTools.clampPage(hubPage, 2, 1);
+            if (hubPage == 0) {
+                rows.add(hubRow(
+                        hubKey("keep clips for", "none", 2f),
+                        hubKey("‹ " + HubTools.RETENTION_NAMES[ri] + " ›",
+                                "hubretention", 2f)));
+                rows.add(hubRow(
+                        hubKey("history max", "none", 2f),
+                        hubKey("−", "hubcliplimit:-5", 0.7f),
+                        hubKey(String.valueOf(clipLimit()), "none", 0.8f),
+                        hubKey("+", "hubcliplimit:5", 0.7f)));
+                rows.add(hubRow(
+                        hubKey("pinned max", "none", 2f),
+                        hubKey("−", "hubpinlimit:-1", 0.7f),
+                        hubKey(String.valueOf(clipPinnedLimit()), "none", 0.8f),
+                        hubKey("+", "hubpinlimit:1", 0.7f)));
+                rows.add(hubRow(
+                        hubKey("auto-delete expired", "none", 2f),
+                        hubKey(flag("patch_clip_retention", true) ? "● on" : "○ off",
+                                "hubtoggle:patch_clip_retention", 2f)));
+            } else {
+                rows.add(hubRow(hubKey(
+                        "🔒 sensitive clips: never stored, never previewed",
+                        "none", 1f)));
+                rows.add(hubRow(
+                        hubKey("clipboard history", "none", 2f),
+                        hubKey(flag("patch_clip_enhance", true) ? "● on" : "○ off",
+                                "hubtoggle:patch_clip_enhance", 2f)));
+                rows.add(hubRow(
+                        hubKey("quick paste chip", "none", 2f),
+                        hubKey(flag("patch_quick_paste", true) ? "● on" : "○ off",
+                                "hubtoggle:patch_quick_paste", 2f)));
+                rows.add(hubRow(
+                        hubKey("clear history (pins stay)", "hubclipclear", 2f),
+                        hubKey("back", "hubclipsettings", 1f)));
+            }
+            // page flip rides the tab row's right side via bottom keys:
+            // reuse hubprev/hubnext through a slim row is overkill, so
+            // the settings pages flip with the ◀ ▶ in the header row
+            // of the list view; here a single toggle row does it.
+            rows.add(hubRow(hubKey(
+                    hubPage == 0 ? "more clip settings ›" : "‹ clip settings",
+                    "hubclipsettingsmore", 1f)));
+        }
+        final String[][] HUB_EMOJI_CATS = {
+            {}, // recents
+            {}, // frequent
+            "😀 😂 🤣 😊 😍 😘 😎 🤔 😴 😭 😡 🥳 😏 🙄 😬 🤯 🙈 🙉 🙊 😈 💀 👻 🤖 👽 👀 🥺 😳 🫠 🤤 😇".split(" "),
+            "❤️ 💔 💖 💜 🖤 🤍 💙 💚 💛 🧡 🩷 ✨ ⭐ 🌙 ☀️ 🌈 ⚡ ❄️ 🔥 💯 💫 🌟 ☄️ 🪐".split(" "),
+            "🐶 🐱 🦊 🐼 🦄 🐸 🐵 🐷 🐮 🐔 🦉 🐢 🐙 🦋 🌸 🌵 🍀 🌻 🌲 🍄".split(" "),
+            "🍔 🍕 🌮 🍟 🍺 ☕ 🍩 🍎 🍓 🍇 🥑 🍣 🍰 🧀 🥤 🍦".split(" "),
+            "🎮 🎵 🎧 🚗 🏎️ 💨 🛞 🔧 ⚙️ 📱 💻 ⌨️ 📷 🎬 🏆 ⚽ 🏀 🎲 🚀 ✈️ 🏠 💎 💸 👑".split(" "),
+            "👍 👎 👏 🙏 💪 👋 ✋ 👌 ✌️ 🤞 🤟 🤘 👈 👉 👆 👇 ✊ 👊 🖐️ 🤙 🙌 ✅ ❌ ❓ ❗ 💬 🔔 🔕 ⏰ 📅".split(" "),
+            "© ® ™ § ¶ † ‡ • · … — – ← → ↑ ↓ ↔ ⇒ ∞ ≠ ≤ ≥ ± × ÷ √ π ° ¢ £ € ¥".split(" "),
+        };
+        final String[] HUB_EMOJI_CAT_NAMES =
+            {"🕐", "🔥", "😀", "❤️", "🐶", "🍕", "🎮", "👍", "§", "(^_^)"};
+        final String[][] HUB_EMOJI_SEARCH = {
+            {"🔥", "fire hot lit flame"}, {"😂", "laugh funny lol cry"},
+            {"❤️", "love heart red"}, {"💜", "purple heart love"},
+            {"💖", "pink heart sparkle love"}, {"👍", "thumbs up yes good like"},
+            {"👎", "thumbs down no bad"}, {"🙏", "please pray thanks hands"},
+            {"💯", "100 perfect real"}, {"✨", "sparkles shiny star"},
+            {"⭐", "star"}, {"🌙", "moon night"}, {"☀️", "sun day"},
+            {"🌈", "rainbow"}, {"⚡", "lightning zap electric"},
+            {"🎉", "party celebrate confetti"}, {"🎮", "game gaming controller"},
+            {"🎵", "music note song"}, {"🚗", "car drive"}, {"🏎️", "race car drift"},
+            {"🍔", "burger food"}, {"🍕", "pizza food"}, {"🌮", "taco food"},
+            {"☕", "coffee"}, {"🍺", "beer drink"}, {"🐶", "dog puppy"},
+            {"🐱", "cat kitty"}, {"🦊", "fox"}, {"🐼", "panda"},
+            {"💀", "skull dead"}, {"👀", "eyes look"}, {"😎", "cool sunglasses"},
+            {"😴", "sleep tired"}, {"😭", "cry sad tears"}, {"😡", "angry mad"},
+            {"🥳", "party face celebrate"}, {"🤔", "think hmm"},
+            {"💸", "money cash fly"}, {"💎", "diamond gem"}, {"👑", "crown king queen"},
+            {"📱", "phone"}, {"💻", "laptop computer"}, {"⌨️", "keyboard"},
+            {"🏆", "trophy win"}, {"🚀", "rocket space"}, {"✈️", "plane fly travel"},
+            {"✅", "check yes done"}, {"❌", "cross no wrong"}, {"🔔", "bell notification"},
+            {"💬", "chat message talk"}, {"🖤", "black heart"}, {"🤍", "white heart"},
+            {"🩷", "pink heart"}, {"🫠", "melting face"}, {"🥺", "pleading cute eyes"},
+        };
+        List<String> emojiRecents() {
+            List<String> out = new ArrayList<>();
+            String rec = Prefs.sp(getContext()).getString("recentEmoji", "");
+            if (rec != null && !rec.isEmpty())
+                for (String e : rec.split(" ")) if (!e.isEmpty()) out.add(e);
+            if (out.isEmpty()) {
+                String fav = Prefs.sp(getContext())
+                        .getString("favEmoji", "🔥 😂 ❤️ 👍 💜 🖤 ✨ 💯");
+                for (String e : fav.split(" ")) if (!e.isEmpty()) out.add(e);
+            }
+            return out;
+        }
+        List<String> emojiFrequent() {
+            java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+            String raw = Prefs.sp(getContext()).getString("emojiFreq", "");
+            if (raw != null && !raw.isEmpty())
+                for (String e : raw.split(",")) {
+                    int i = e.lastIndexOf(':');
+                    if (i > 0) try {
+                        counts.put(e.substring(0, i),
+                                Integer.parseInt(e.substring(i + 1)));
+                    } catch (Exception ignored) {}
+                }
+            List<String> out = new ArrayList<>(counts.keySet());
+            java.util.Collections.sort(out, (a, b) ->
+                    counts.get(b) - counts.get(a));
+            if (out.isEmpty()) out = emojiRecents();
+            return out;
+        }
+        void recordEmojiUse(String emoji) {
+            List<String> rec = HubTools.pushRecent(emojiRecents(), emoji, 24);
+            StringBuilder sb = new StringBuilder();
+            for (String e : rec) { if (sb.length() > 0) sb.append(' '); sb.append(e); }
+            java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+            String raw = Prefs.sp(getContext()).getString("emojiFreq", "");
+            if (raw != null && !raw.isEmpty())
+                for (String e : raw.split(",")) {
+                    int i = e.lastIndexOf(':');
+                    if (i > 0) try {
+                        counts.put(e.substring(0, i),
+                                Integer.parseInt(e.substring(i + 1)));
+                    } catch (Exception ignored) {}
+                }
+            counts.put(emoji, Math.min(999,
+                    (counts.containsKey(emoji) ? counts.get(emoji) : 0) + 1));
+            if (counts.size() > 48) {
+                String worst = null; int min = Integer.MAX_VALUE;
+                for (java.util.Map.Entry<String, Integer> e : counts.entrySet())
+                    if (e.getValue() < min) { min = e.getValue(); worst = e.getKey(); }
+                if (worst != null) counts.remove(worst);
+            }
+            StringBuilder fb = new StringBuilder();
+            for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
+                if (fb.length() > 0) fb.append(',');
+                fb.append(e.getKey()).append(':').append(e.getValue());
+            }
+            Prefs.sp(getContext()).edit()
+                    .putString("recentEmoji", sb.toString())
+                    .putString("emojiFreq", fb.toString()).apply();
+        }
+        void hubEmojiRows() {
+            List<Key> cats = new ArrayList<>();
+            for (int i = 0; i < HUB_EMOJI_CAT_NAMES.length; i++)
+                cats.add(new Key((emojiCat == i ? "●" : "")
+                        + HUB_EMOJI_CAT_NAMES[i], "hubemojicat:" + i));
+            rows.add(cats);
+            List<String> pool;
+            boolean kaomoji = emojiCat == HUB_EMOJI_CAT_NAMES.length - 1;
+            if (!hubQuery.isEmpty()) {
+                pool = HubTools.searchEmoji(HUB_EMOJI_SEARCH, hubQuery);
+                kaomoji = false;
+            } else if (emojiCat == 0) pool = emojiRecents();
+            else if (emojiCat == 1) pool = emojiFrequent();
+            else if (kaomoji) pool = java.util.Arrays.asList(
+                    "(^_^)", "(o_o)", "(-_-)", "(>_<)", "¯\\_(ツ)_/¯",
+                    "(¬_¬)", "(T_T)", "(^o^)", "(◕‿◕)", "(╯°□°)╯",
+                    "ʕ•ᴥ•ʔ", "(づ｡◕‿‿◕｡)づ");
+            else pool = java.util.Arrays.asList(HUB_EMOJI_CATS[
+                    Math.max(0, Math.min(HUB_EMOJI_CATS.length - 1, emojiCat))]);
+            int per = 16;
+            hubPage = HubTools.clampPage(hubPage, pool.size(), per);
+            int pages = HubTools.pageCount(pool.size(), per);
+            int tone = Math.max(0, Math.min(5,
+                    Prefs.i(getContext(), "emojiTone", 0)));
+            rows.add(hubRow(
+                    hubKey(hubQuery.isEmpty() ? "🔍 search" : "🔍 " + hubQuery,
+                            "hubsearch:1", 2.2f),
+                    hubKey(HubTools.applySkinTone("✋", tone), "hubtone", 0.8f),
+                    hubKey("◀", "hubprev", 0.7f),
+                    hubKey((hubPage + 1) + "/" + pages, "none", 0.8f),
+                    hubKey("▶", "hubnext", 0.7f)));
+            if (pool.isEmpty()) {
+                rows.add(hubRow(hubKey("no emoji match that", "none", 1f)));
+                rows.add(hubRow(hubKey("", "none", 1f)));
+                return;
+            }
+            for (int r = 0; r < 2; r++) {
+                List<Key> kr = new ArrayList<>();
+                for (int i = 0; i < 8; i++) {
+                    int idx = hubPage * per + r * 8 + i;
+                    if (idx < pool.size()) {
+                        String e = pool.get(idx);
+                        kr.add(kaomoji ? new Key(e, "face:" + e, 1f)
+                                : new Key(e, "hubemoji", 1f));
+                        kr.get(kr.size() - 1).data = e;
+                    } else kr.add(new Key("", "none", 1f));
+                }
+                rows.add(kr);
+            }
+        }
+        List<String[]> snippetList() {
+            List<String[]> out = new ArrayList<>();
+            out.add(new String[]{";date", "today's date", "builtin"});
+            out.add(new String[]{";time", "current time", "builtin"});
+            out.add(new String[]{";sig", "- Cali", "builtin"});
+            out.add(new String[]{";clip", "current clipboard", "builtin"});
+            String raw = Prefs.sp(getContext()).getString("snippets", "");
+            if (raw != null)
+                for (String line : raw.split("\n")) {
+                    int eq = line.indexOf('=');
+                    if (eq > 0) out.add(new String[]{
+                            line.substring(0, eq).trim(),
+                            line.substring(eq + 1), "custom"});
+                }
+            return out;
+        }
+        void saveSnippets(List<String[]> custom) {
+            StringBuilder sb = new StringBuilder();
+            for (String[] sn : custom) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(sn[0]).append('=').append(sn[1]);
+            }
+            Prefs.sp(getContext()).edit()
+                    .putString("snippets", sb.toString()).apply();
+        }
+        void hubSnippetRows() {
+            List<String[]> all = snippetList();
+            int per = 3;
+            hubPage = HubTools.clampPage(hubPage, all.size(), per);
+            int pages = HubTools.pageCount(all.size(), per);
+            rows.add(hubRow(
+                    hubKey("+ new snippet", "hubsnipadd", 2.2f),
+                    hubKey("◀", "hubprev", 0.7f),
+                    hubKey((hubPage + 1) + "/" + pages, "none", 0.8f),
+                    hubKey("▶", "hubnext", 0.7f)));
+            for (int i = 0; i < per; i++) {
+                int idx = hubPage * per + i;
+                if (idx >= all.size()) {
+                    rows.add(hubRow(hubKey("", "none", 1f)));
+                    continue;
+                }
+                String[] sn = all.get(idx);
+                boolean builtin = sn[2].equals("builtin");
+                Key use = hubKey(sn[0] + "  →  " + sn[1], "hubsnipuse", 5f);
+                use.data = sn[0];
+                Key edit = hubKey(builtin ? "built-in" : "edit",
+                        builtin ? "none" : "hubsnipedit", 1.1f);
+                edit.data = sn[0];
+                Key del = hubKey(builtin ? "" : "🗑",
+                        builtin ? "none" : "hubsnipdel", 0.8f);
+                del.data = sn[0];
+                rows.add(hubRow(use, edit, del));
+            }
+        }
+        void hubToolsRows() {
+            String[][] tools = {
+                {"🎤 voice", "mic"}, {"🖐 one-hand", "hubonehand"},
+                {"🎈 floating", "hubfloating"},
+                {"🌐 layout", "globe"}, {"↕ resize", "hubresize"},
+                {"◐ themes", "hubthemes"},
+                {"✨ animations", "hubanimations"},
+                {"🕶 incognito", "incognito"},
+                {"123 pad", "numpad"},
+                {"select all", "edit:all"}, {"copy", "edit:copy"},
+                {"cut", "edit:cut"},
+                {"paste", "edit:paste"}, {"◀ cursor", "cursor:-1"},
+                {"cursor ▶", "cursor:1"},
+                {"↶ undo", "undo"}, {"↷ redo", "redo"},
+                {"⌨ switch kb", "hubswitchkb"},
+                {"⚙ sleekboard settings", "settings"},
+                {"root tab", "hubroot"}, {"dev tab", "hubdev"},
+            };
+            int per = 12;
+            hubPage = HubTools.clampPage(hubPage, tools.length, per);
+            int pages = HubTools.pageCount(tools.length, per);
+            for (int r = 0; r < 4; r++) {
+                List<Key> kr = new ArrayList<>();
+                for (int i = 0; i < 3; i++) {
+                    int idx = hubPage * per + r * 3 + i;
+                    if (idx < tools.length)
+                        kr.add(hubKey(tools[idx][0], tools[idx][1], 1f));
+                    else kr.add(hubKey("", "none", 1f));
+                }
+                rows.add(kr);
+            }
+            rows.add(hubRow(
+                    hubKey("◀", "hubprev", 1f),
+                    hubKey("tools " + (hubPage + 1) + "/" + pages, "none", 2f),
+                    hubKey("▶", "hubnext", 1f)));
+        }
+        Key hubToggle(String label, String key, boolean def) {
+            return hubKey(label + (flag(key, def) ? "  ●" : "  ○"),
+                    "hubtoggle:" + key, 1f);
+        }
+        void hubSettingsRows() {
+            int anim = Math.max(0, Math.min(18,
+                    Prefs.i(getContext(), "animStyle", 0)));
+            String[] animNames = {"Phantom Pop", "Ripple", "Glow Bloom",
+                "Squish", "Lift", "Bounce", "Slide", "Fade", "Grow",
+                "Rainbow Wave", "Neon Pulse", "Minimal", "Off",
+                "Color Splash", "Gradient Wash", "Per-Key Hue",
+                "Palette Cycle", "Underglow Bloom", "Sparkle Burst"};
+            rows.add(hubRow(
+                    hubToggle("autocorrect", "patch_autocorrect", true),
+                    hubToggle("prediction", "patch_prediction", true)));
+            rows.add(hubRow(
+                    hubToggle("suggestions", "suggestions", true),
+                    hubToggle("clip history", "patch_clip_enhance", true)));
+            rows.add(hubRow(
+                    hubToggle("quick paste", "patch_quick_paste", true),
+                    hubKey("toolbar: " + (hubToolbar() ? "one hub" : "pinned"),
+                            "hubtoolbarstyle", 1f)));
+            rows.add(hubRow(
+                    hubKey("hub side: " + (Prefs.i(getContext(),
+                            "hubPosition", 0) == 1 ? "right" : "left"),
+                            "hubposition", 1f),
+                    hubKey("animation: " + animNames[anim], "hubanim", 1f)));
+            rows.add(hubRow(
+                    hubKey("◐ theme: " + Prefs.themeName(getContext()),
+                            "hubthemes", 2f),
+                    hubKey("⚙ all settings", "settings", 1f)));
+        }
+
+        List<Key> bottomRow(String leftLabel, String leftId) {
+            List<Key> b = new ArrayList<>();
+            b.add(new Key(leftLabel, leftId, 1.6f));
+            if (flag("patch_globe",false) && mode == MODE_ALPHA) b.add(new Key("🌐", "globe", 0.9f));
+            else b.add(new Key(",", "char:,", 0.9f).sub("!"));
+            if (flag("patch_emoji", true) && mode == MODE_ALPHA)
+                b.add(new Key("😀", "emoji", 0.9f));
+            b.add(new Key(Prefs.spaceLabel(getContext()), "space", 4.2f * Math.max(70,Math.min(140,Prefs.i(getContext(),"spaceWidth",100))) / 100f));
+            b.add(new Key(".", "char:.", 0.9f).sub("?"));
+            b.add(new Key("⏎", "enter", 1.6f));
+            return b;
+        }
+
+        String displayLabel(Key k) {
+            if (k.id.startsWith("sugg:")) {
+                int i = Integer.parseInt(k.id.substring(5));
+                List<String> s = drawnSugg != null ? drawnSugg : suggestions();
+                if (i >= s.size()) return "";
+                String w = s.get(i);
+                if (w.equals(QUICK_PASTE)) {
+                    if (!quickPasteValid()) return "";
+                    String preview = quickPasteText.replace("\n", " ").trim();
+                    if (preview.length() > 26) preview = preview.substring(0, 26) + "…";
+                    return "📋 " + preview;
+                }
+                if ((shift || caps) && currentWord.isEmpty() && !w.isEmpty()
+                        && Character.isLowerCase(w.charAt(0)))
+                    return Character.toUpperCase(w.charAt(0)) + w.substring(1);
+                return w;
+            }
+            if (mode == MODE_ALPHA && k.id.startsWith("char:") && k.label.length() == 1
+                    && Character.isLetter(k.label.charAt(0))) {
+                return (shift || caps || flag("patch_upper_labels", false))
+                        ? k.label.toUpperCase() : k.label;
+            }
+            return k.label;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            long frameStart = System.nanoTime();
+            super.onDraw(canvas);
+            if (rows.isEmpty()) build();
+            int[] col = Prefs.colors(getContext());
+            snapshotAnimConfig(col);
+            boolean devStats = Prefs.b(getContext(), "dev_frame_stats", false);
+            boolean devSafe = Prefs.b(getContext(), "dev_safe_mode", false);
+            if (devSafe) cfgAnimOn = false;
+            canvas.drawColor(col[0]);
+            float gap = dp(Prefs.gap(getContext()));
+            float corner = dp(flag("patch_key_shape",true)?Prefs.corner(getContext()):4);
+            float glow = Prefs.glow(getContext()) / 100f;
+            float W = getWidth(), H = getHeight();
+            float toolbarH = dp(44);
+            float bottomPad = effectiveBottomPadPx();
+            int oh = flag("patch_onehand",true) ? Prefs.i(getContext(), "oneHand", 0) : 0;
+            // Landscape button bar / cutout side reserve; gesture
+            // back-swipe edges never shrink the keyboard.
+            float sideL = NavTools.sideReservePx(NavTools.lastSnapshot,
+                    navOverride(), true);
+            float sideR = NavTools.sideReservePx(NavTools.lastSnapshot,
+                    navOverride(), false);
+            float kbLeft = sideL + (oh == 2 ? (W - sideL - sideR) * 0.22f : 0f);
+            float kbRight = W - sideR - (oh == 1 ? (W - sideL - sideR) * 0.22f : 0f);
+            if (flag("patch_floating",false)) {
+                float fw = Math.max(60, Math.min(100, Prefs.i(getContext(), "floatWidth", 88))) / 100f;
+                float usedW = (kbRight - kbLeft) * fw, midW = (kbLeft + kbRight) / 2;
+                kbLeft = midW - usedW / 2; kbRight = midW + usedW / 2;
+            }
+            if (W > H) {
+                float lw = Math.max(60, Math.min(100, Prefs.i(getContext(), "landWidth", 100))) / 100f;
+                float used = (kbRight - kbLeft) * lw, mid = (kbLeft + kbRight) / 2;
+                kbLeft = mid - used / 2; kbRight = mid + used / 2;
+            }
+            if (flag("patch_rounded_panel", true)) {
+                p.setStyle(Paint.Style.FILL); p.setColor(col[1]);
+                p.setAlpha(Math.min(90, AppearanceTools.alphaOf(col[1])));
+                scratch.set(kbLeft + dp(2), dp(2), kbRight - dp(2), H - dp(2));
+                canvas.drawRoundRect(scratch, dp(18), dp(18), p);
+                p.setAlpha(255);
+            }
+            float kbW = kbRight - kbLeft;
+            drawnSugg = suggestions();
+            // Layout is cached: geometry only recomputes when size, mode,
+            // row structure or a position pref actually changes. Theme /
+            // animation changes never touch key bounds.
+            String sig = (int) W + "x" + (int) H + "|" + mode + "|" + rows.size()
+                    + "|" + toolbar.size() + "|" + toolbar2.size()
+                    + "|" + gap + "|" + bottomPad + "|" + kbLeft + "|" + kbRight
+                    + "|" + Prefs.i(getContext(), "spaceWidth", 100)
+                    + "|" + flag("patch_split", false)
+                    + "|" + Prefs.i(getContext(), "splitGap", 48);
+            boolean needLayout = !sig.equals(layoutSig);
+            if (needLayout) {
+                layoutSig = sig;
+                layoutRow(toolbar, kbLeft + gap, gap / 2, kbRight - gap, toolbarH - gap / 2, gap);
+                if (!toolbar2.isEmpty())
+                    layoutRow(toolbar2, kbLeft + gap, toolbarH + gap / 2, kbRight - gap,
+                            toolbarH + dp(40) - gap / 2, gap);
+                float rowsTop0 = toolbarH + (toolbar2.isEmpty() ? 0 : dp(40));
+                float rowH0 = (H - rowsTop0 - bottomPad) / Math.max(1, rows.size());
+                for (int r = 0; r < rows.size(); r++) {
+                    float y = rowsTop0 + r * rowH0;
+                    List<Key> row = rows.get(r);
+                    float inset = (mode == MODE_ALPHA && row.size() == 9) ? kbW * 0.045f : gap;
+                    if (flag("patch_split",false) && mode == MODE_ALPHA && row.size() > 4) {
+                        float mid = (kbLeft + kbRight) / 2;
+                        float sg = dp(Prefs.i(getContext(),"splitGap",48)) / 2;
+                        int half = row.size() / 2;
+                        layoutRow(row.subList(0,half), kbLeft+inset, y+gap/2, mid-sg, y+rowH0-gap/2, gap);
+                        layoutRow(row.subList(half,row.size()), mid+sg, y+gap/2, kbRight-inset, y+rowH0-gap/2, gap);
+                    } else layoutRow(row, kbLeft + inset, y + gap / 2, kbRight - inset,
+                            y + rowH0 - gap / 2, gap);
+                }
+                // Keep animation cells glued to the (possibly new) bounds.
+                for (Anim a : anims) {
+                    Key match = findKey(a.id);
+                    if (match != null) a.cell.set(match.rect);
+                }
+                for(Key k:toolbar)lastRectById.put(k.id,new RectF(k.rect));
+                for(Key k:toolbar2)lastRectById.put(k.id,new RectF(k.rect));
+                for(List<Key> row:rows)for(Key k:row)lastRectById.put(k.id,new RectF(k.rect));
+            }
+            for (Key k : toolbar) drawKey(canvas, k, col, corner, glow, true);
+            for (Key k : toolbar2) drawKey(canvas, k, col, corner, glow, true);
+            for (List<Key> row : rows)
+                for (Key k : row) drawKey(canvas, k, col, corner, glow, false);
+            Key previewKey = pressed != null ? findKey(pressed.id) : null;
+            if (flag("patch_popup",true) && pressed != null && previewNear
+                    && previewKey != null
+                    && pressed.id.startsWith("char:") && pressed.label.length() == 1) {
+                p.setStyle(Paint.Style.FILL); p.setColor(col[2]); p.setAlpha(255);
+                scratch.set(previewKey.rect.centerX() - dp(26), previewKey.rect.top - dp(58),
+                        previewKey.rect.centerX() + dp(26), previewKey.rect.top - dp(6));
+                canvas.drawRoundRect(scratch, dp(12), dp(12), p);
+                p.setColor(AppearanceTools.readableLabel(col[2], col[3]));
+                p.setTextSize(dp(28)); p.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(displayLabel(pressed), scratch.centerX(),
+                        scratch.centerY() + dp(10), p);
+            }
+            if (gliding && flag("patch_glide_trail",true) && glidePts.size() > 1) {
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3));
+                p.setColor(col[5]); p.setAlpha(180);
+                scratchPath.reset();
+                scratchPath.moveTo(glidePts.get(0)[0], glidePts.get(0)[1]);
+                for (float[] pt : glidePts) scratchPath.lineTo(pt[0], pt[1]);
+                canvas.drawPath(scratchPath, p);
+                p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+            }
+            if (gliding && glidePath.length() > 1) {
+                p.setColor(col[5]); p.setAlpha(200);
+                p.setTextSize(dp(13)); p.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(glidePath, W / 2, dp(16), p);
+                p.setAlpha(255);
+            }
+            if (!devSafe) drawDevOverlays(canvas, col);
+            if (devStats) {
+                float ms = (System.nanoTime() - frameStart) / 1000000f;
+                devDraws++;
+                devFrameMs = devFrameMs == 0 ? ms : devFrameMs * 0.9f + ms * 0.1f;
+                if (ms > devWorstMs) devWorstMs = ms;
+                devActiveAnims = anims.size();
+                devGeometry = "ime " + (int) W + "x" + (int) H
+                        + " kbLeft=" + (int) kbLeft + " kbRight=" + (int) kbRight
+                        + " toolbarH=" + (int) toolbarH + " bottomPad=" + (int) bottomPad
+                        + " navReserve=" + (int) navBottomReservePx()
+                        + " navMode=" + (NavTools.lastSnapshot == null ? "none"
+                            : NavTools.modeName(NavTools.effectiveMode(
+                                NavTools.lastSnapshot.detectedMode(),
+                                navOverride())))
+                        + " oneHand=" + oh
+                        + " floating=" + flag("patch_floating", false)
+                        + " floatWidth=" + Prefs.i(getContext(), "floatWidth", 88)
+                        + " floatLift=" + Prefs.i(getContext(), "floatLift", 24)
+                        + " height=" + Prefs.i(getContext(), "height", 86)
+                        + " landHeight=" + Prefs.i(getContext(), "landHeight", 70)
+                        + " landWidth=" + Prefs.i(getContext(), "landWidth", 100)
+                        + " gap=" + Prefs.i(getContext(), "gap", 3)
+                        + " corner=" + Prefs.i(getContext(), "corner", 10)
+                        + " toolbarIcons=" + toolbar.size()
+                        + " space=" + (findKey("space") == null ? "none"
+                            : (int) findKey("space").rect.left + ","
+                              + (int) findKey("space").rect.top + "-"
+                              + (int) findKey("space").rect.right + ","
+                              + (int) findKey("space").rect.bottom);
+                StringBuilder cb = new StringBuilder();
+                for (int c : col) cb.append(String.format("#%08X ", c));
+                devImeColors = cb.toString().trim();
+            }
+        }
+        Key findKey(String id) {
+            for (Key k : toolbar) if (k.id.equals(id)) return k;
+            for (Key k : toolbar2) if (k.id.equals(id)) return k;
+            for (List<Key> row : rows) for (Key k : row) if (k.id.equals(id)) return k;
+            return null;
+        }
+        // Dev visual overlays. Every branch is off by default and the
+        // whole method is a few pref reads when they are off.
+        void drawDevOverlays(Canvas canvas, int[] col) {
+            boolean bounds = Prefs.b(getContext(), "dev_overlay_bounds", false);
+            boolean animBounds = Prefs.b(getContext(), "dev_overlay_anim", false);
+            boolean toolbarBounds = Prefs.b(getContext(), "dev_overlay_toolbar", false);
+            boolean touches = Prefs.b(getContext(), "dev_overlay_touch", false);
+            if (!bounds && !animBounds && !toolbarBounds && !touches) return;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1));
+            if (bounds) {
+                p.setColor(0xFF00E5CC); p.setAlpha(160);
+                for (List<Key> row : rows) for (Key k : row)
+                    canvas.drawRect(k.rect, p);
+            }
+            if (toolbarBounds) {
+                p.setColor(0xFFFFB300); p.setAlpha(200);
+                for (Key k : toolbar) canvas.drawRect(k.rect, p);
+                for (Key k : toolbar2) canvas.drawRect(k.rect, p);
+            }
+            if (animBounds) {
+                p.setColor(0xFFFF5CA8); p.setAlpha(220);
+                for (Anim a : anims) canvas.drawRect(a.cell, p);
+            }
+            if (touches) {
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF00E5CC); p.setAlpha(200);
+                for (float[] t : devTouches) canvas.drawCircle(t[0], t[1], dp(14), p);
+            }
+            p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+        }
+
+        void layoutRow(List<Key> row, float left, float top, float right, float bottom, float gap) {
+            float totalW = 0;
+            for (Key k : row) totalW += k.w;
+            float avail = (right - left) - gap * (row.size() - 1);
+            float x = left;
+            for (Key k : row) {
+                float kw = avail * k.w / totalW;
+                k.rect.set(x, top, x + kw, bottom);
+                x += kw + gap;
+            }
+        }
+
+        void drawKey(Canvas canvas, Key k, int[] col, float corner, float glow, boolean isToolbar) {
+            if (isToolbar && k.id.startsWith("sugg:") && displayLabel(k).isEmpty()) return;
+            boolean isPressed = pressed != null && pressed.id.equals(k.id);
+            if (!isPressed)
+                for (Key held : extraPointers.values())
+                    if (held.id.equals(k.id)) { isPressed = true; break; }
+            boolean isAccentKey = k.id.equals("enter")
+                    || (k.id.equals("shift") && (shift || caps));
+            Anim anim = animFor(k);
+            float prog = animProgress(anim);
+            int style = cfgStyle;
+            float intensity = cfgIntensity, animGlow = cfgAnimGlow;
+            int accent = prog > 0f ? animColor(k, anim, col) : col[5];
+            // Visual rect only: hit targets (k.rect) never move.
+            RectF r = scratch;
+            r.set(k.rect);
+            float e = easeOut(prog);
+            if (prog > 0f) {
+                switch (style) {
+                    case 0: case 13: case 16: {
+                        float sc = 1f + (style == 0 ? 0.08f : 0.05f) * intensity * e;
+                        r.inset(-r.width() * (sc - 1) / 2, -r.height() * (sc - 1) / 2); break; }
+                    case 3:
+                        r.inset(-r.width() * 0.03f * intensity * e,
+                                r.height() * 0.09f * intensity * e);
+                        r.offset(0, dp(1.5f) * intensity * e); break;
+                    case 4: r.offset(0, -dp(4) * intensity * e); break;
+                    case 5: {
+                        float sc = 1f + 0.11f * intensity * easeBounce(prog);
+                        r.inset(-r.width() * (sc - 1) / 2, -r.height() * (sc - 1) / 2); break; }
+                    case 6: r.offset(0, -dp(3) * intensity * e); break;
+                    case 8: {
+                        float sc = 1f + 0.14f * intensity * e;
+                        r.inset(-r.width() * (sc - 1) / 2, -r.height() * (sc - 1) / 2); break; }
+                    case 17: r.offset(0, -dp(1.5f) * intensity * e); break;
+                    default: break;
+                }
+            }
+            // Underglow blooms UNDER the keycap, clipped to the key cell
+            // plus a small margin so it never reads as a second key.
+            if (prog > 0f && style == 17) {
+                canvas.save();
+                scratch2.set(k.rect);
+                scratch2.inset(-dp(7), -dp(6));
+                canvas.clipRect(scratch2);
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                for (int layer = 3; layer >= 1; layer--) {
+                    scratch2.set(r);
+                    float grow = dp(3.5f) * layer * intensity * e;
+                    scratch2.inset(-grow, -grow * 0.8f);
+                    p.setColor(accent);
+                    p.setAlpha((int) (52 * animGlow * e / layer));
+                    canvas.drawRoundRect(scratch2, corner + grow, corner + grow, p);
+                }
+                canvas.restore();
+            }
+            // Single keycap fill. Frosted alpha from the theme is
+            // preserved (it used to be stomped back to opaque here).
+            int baseFill = isPressed ? col[2] : (isToolbar ? col[0] : col[1]);
+            int fill = baseFill;
+            int fillAlpha = AppearanceTools.alphaOf(baseFill);
+            if (isAccentKey && !isPressed && prog == 0f) {
+                fill = AppearanceTools.blendOver(col[5], col[1], 55);
+                fillAlpha = 255;
+            }
+            if (prog > 0f) {
+                if (style == 10) { // Neon Pulse
+                    fill = AppearanceTools.blendOver(accent, col[1],
+                            (int) (90 + 120 * e)); fillAlpha = 255;
+                } else if (style == 13 || style == 15 || style == 16 || style == 18) {
+                    fill = AppearanceTools.blendOver(accent, col[1],
+                            (int) ((style == 18 ? 120 : 215) * e
+                                    * Math.min(1f, intensity)));
+                    fillAlpha = 255;
+                } else if (style == 17) {
+                    fill = AppearanceTools.blendOver(accent, col[1],
+                            (int) (110 * e)); fillAlpha = 255;
+                } else if (style == 7) { // Fade
+                    fillAlpha = Math.min(fillAlpha, (int) (120 + 135 * e));
+                }
+            }
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            if (isToolbar && k.id.startsWith("sugg:")) {
+                p.setColor(accent);
+                p.setAlpha(k.id.equals("sugg:0") ? 64 : 34);
+                canvas.drawRoundRect(r, dp(18), dp(18), p);
+                p.setAlpha(255);
+                drawKeyLabel(canvas, k, r, col, isAccentKey, prog, col[3]);
+                return;
+            }
+            if (prog > 0f && style == 14) { // Gradient Wash, cached shader
+                int c2 = AppearanceTools.paletteStepColor(cfgPalette,
+                        (anim == null ? 0 : animStep) + 1);
+                float wdt = Math.max(1f, r.width());
+                if (gradCache == null || gradA != accent || gradB != c2
+                        || Math.abs(gradW - wdt) > 1f) {
+                    gradCache = new android.graphics.LinearGradient(
+                            0, 0, wdt, r.height(),
+                            new int[]{accent, c2}, null,
+                            android.graphics.Shader.TileMode.CLAMP);
+                    gradA = accent; gradB = c2; gradW = wdt;
+                }
+                gradMatrix.setTranslate(r.left - wdt * (1f - e), r.top);
+                gradCache.setLocalMatrix(gradMatrix);
+                p.setShader(gradCache);
+                p.setAlpha((int) (230 * e));
+                canvas.drawRoundRect(r, corner, corner, p);
+                p.setShader(null); p.setAlpha(255);
+                fill = AppearanceTools.blendOver(accent, col[1], 160);
+            } else {
+                p.setColor(fill); p.setAlpha(fillAlpha);
+                canvas.drawRoundRect(r, corner, corner, p);
+                p.setAlpha(255);
+            }
+            // Ripple / glow ring, clipped inside the keycap.
+            if (prog > 0f && (style == 1 || style == 2)) {
+                canvas.save();
+                scratchPath.reset();
+                scratchPath.addRoundRect(r, corner, corner, Path.Direction.CW);
+                canvas.clipPath(scratchPath);
+                float maxR = (float) Math.hypot(r.width(), r.height()) / 2f;
+                p.setStyle(Paint.Style.FILL); p.setColor(accent);
+                p.setAlpha(Math.min(255, (int) (110 * animGlow * (1f - e) + 30)));
+                canvas.drawCircle(r.centerX(), r.centerY(),
+                        maxR * e * (0.4f + 0.6f * intensity), p);
+                p.setAlpha(255); canvas.restore(); p.setStyle(Paint.Style.FILL);
+            }
+            // Sparkles: bounded count, deterministic, clipped to a small
+            // margin around the cell so they cannot paint over neighbors
+            // as a ghost layer.
+            if (prog > 0f && style == 18) {
+                canvas.save();
+                scratch2.set(k.rect); scratch2.inset(-dp(16), -dp(14));
+                canvas.clipRect(scratch2);
+                int seed = k.label == null ? 7 : k.label.hashCode();
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 10; i++) {
+                    double ang = (seed % 360 + i * 36) * Math.PI / 180.0;
+                    float dist = (dp(10) + dp(20) * intensity) * e
+                            * (0.6f + ((seed >> i) & 3) * 0.18f);
+                    float px = r.centerX() + (float) Math.cos(ang) * dist;
+                    float py = r.centerY() + (float) Math.sin(ang) * dist * 0.72f;
+                    p.setColor(AppearanceTools.paletteStepColor(cfgPalette, animStep + i));
+                    p.setAlpha(Math.min(255, (int) (230 * (1f - prog)
+                            * Math.min(1f, animGlow))));
+                    canvas.drawCircle(px, py, dp(2.4f) * (1f - prog * 0.5f), p);
+                }
+                p.setAlpha(255); canvas.restore();
+            }
+            // Glow ring only on the pressed/animating key. Idle keys used
+            // to all wear a halo plus a border, which read as a double
+            // outline on every key.
+            boolean haloKey = isPressed || prog > 0f;
+            float halo = haloKey ? Math.min(1.6f, glow + (prog > 0f
+                    && (style == 0 || style == 2 || style == 9 || style == 10 || style >= 13)
+                    ? animGlow * e : 0f)) : 0f;
+            if (halo > 0.02f) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1) + halo * dp(2f));
+                p.setColor(accent);
+                p.setAlpha((int) Math.min(255, 90 + 120 * Math.min(1f, halo)));
+                canvas.drawRoundRect(r, corner, corner, p);
+                p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+            } else if (!isToolbar && flag("patch_borders", true)) {
+                // Border tint follows theme luminance so light themes do
+                // not get an invisible white-on-white edge.
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(Math.max(0,Math.min(4,Prefs.i(getContext(),"borderWidth",1))) * 0.7f));
+                p.setColor(AppearanceTools.luminance(col[1]) > 0.5
+                        ? 0xFF000000 : 0xFFFFFFFF);
+                p.setAlpha(28);
+                canvas.drawRoundRect(r, corner, corner, p);
+                p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+            }
+            int labelColor = isAccentKey && prog == 0f ? col[5] : col[3];
+            if (isPressed || prog > 0.25f)
+                labelColor = AppearanceTools.readableLabel(fill, labelColor);
+            drawKeyLabel(canvas, k, r, col, isAccentKey, prog, labelColor);
+            if ((k.id.equals("clip") || k.id.equals("hub")) && quickPasteValid()) {
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFFFF5CA8); p.setAlpha(255);
+                canvas.drawCircle(r.right - dp(7), r.top + dp(7), dp(3), p);
+            }
+        }
+        void drawKeyLabel(Canvas canvas, Key k, RectF r, int[] col,
+                          boolean isAccentKey, float prog, int labelColor) {
+            String label = displayLabel(k);
+            if (label.isEmpty()) return;
+            float textScale = Prefs.keyText(getContext()) / 100f;
+            float size = dp(19) * textScale;
+            if (label.length() > 3) size = dp(13) * textScale;
+            if (label.length() > 12) size = dp(12) * textScale;
+            if (mode == MODE_EMOJI && k.id.startsWith("char:"))
+                size = dp(19) * Math.max(70,Math.min(160,Prefs.i(getContext(),"emojiSize",100))) / 100f;
+            if (k.id.equals("space")) size = dp(12) * textScale
+                    * Math.max(50, Math.min(200, Prefs.i(getContext(), "spaceSize", 100))) / 100f;
+            if (prog > 0f && (cfgStyle == 0 || cfgStyle == 5 || cfgStyle == 8))
+                size *= 1f + 0.10f * easeOut(prog);
+            p.setTextSize(size);
+            float maxW = r.width() - dp(k.id.startsWith("paste:")
+                    || k.id.equals("hubpaste") || k.id.equals("hubsnipuse") ? 20 : 10);
+            while (size > dp(9) && p.measureText(label) > maxW) {
+                size -= dp(1);
+                p.setTextSize(size);
+            }
+            if (p.measureText(label) > maxW) {
+                while (label.length() > 1 && p.measureText(label + "…") > maxW)
+                    label = label.substring(0, label.length() - 1);
+                label = label + "…";
+            }
+            p.setTextAlign(k.id.startsWith("paste:") || k.id.equals("hubpaste")
+                    || k.id.equals("hubsnipuse") ? Paint.Align.LEFT : Paint.Align.CENTER);
+            if (k.id.equals("space")) {
+                int scm = Math.max(0, Math.min(3, Prefs.i(getContext(), "spaceColorMode", 0)));
+                p.setColor(scm == 1 ? col[5] : scm == 2 ? 0xFFFFFFFF
+                        : scm == 3 ? Prefs.i(getContext(), "spaceColor", 0xFFFF5CA8) : col[4]);
+                p.setAlpha(Math.max(20, Math.min(255,
+                        255 * Math.max(10, Math.min(100,
+                                Prefs.i(getContext(), "spaceOpacity", 100))) / 100)));
+            } else {
+                p.setColor(labelColor);
+                p.setAlpha(prog > 0f && cfgStyle == 7
+                        ? (int) (140 + 115 * easeOut(prog)) : 255);
+            }
+            Paint.FontMetrics fm = p.getFontMetrics();
+            float tx = k.id.startsWith("paste:") || k.id.equals("hubpaste")
+                    || k.id.equals("hubsnipuse") ? r.left + dp(12) : r.centerX();
+            float ty = r.centerY() - (fm.ascent + fm.descent) / 2;
+            canvas.drawText(label, tx, ty, p);
+            p.setAlpha(255);
+            if (k.id.equals("space") && flag("patch_space_logo", true)
+                    && Prefs.i(getContext(), "spaceMode", 0) == 0) {
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFFFF5CA8);
+                canvas.drawCircle(r.centerX() + p.measureText(label) / 2 + dp(7),
+                        r.centerY(), dp(2.2f), p);
+            }
+            if (k.sub != null && mode == MODE_ALPHA && !flag("patch_hide_accents", false)) {
+                p.setTextSize(dp(9)); p.setColor(col[4]); p.setAlpha(255);
+                p.setTextAlign(Paint.Align.RIGHT);
+                canvas.drawText(k.sub, r.right - dp(4), r.top + dp(11), p);
+            }
+        }
+
+        Key hit(float x, float y) {
+            java.util.List<Key> all=new ArrayList<>();
+            all.addAll(toolbar); all.addAll(toolbar2);
+            for(List<Key> row:rows)all.addAll(row);
+            Key best=null; double bestScore=1e18;
+            float tol=dp(Prefs.b(getContext(),"dev_big_hitbox",false)?10:6);
+            for(Key k:all){
+                RectF r=k.rect.width()>0?k.rect:lastRectById.get(k.id);
+                if(r==null)continue;
+                if(r.contains(x,y)){
+                    double d=Math.hypot(x-r.centerX(),y-r.centerY());
+                    // Exact containment wins; nearest center breaks overlaps.
+                    if(d<bestScore){bestScore=d;best=k;}
+                }
+            }
+            if(best!=null)return best;
+            for(Key k:all){
+                RectF r=k.rect.width()>0?k.rect:lastRectById.get(k.id);
+                if(r==null)continue;
+                float dx=x<r.left?r.left-x:(x>r.right?x-r.right:0);
+                float dy=y<r.top?r.top-y:(y>r.bottom?y-r.bottom:0);
+                double d=Math.hypot(dx,dy);
+                if(d<=tol&&d<bestScore){bestScore=d;best=k;}
+            }
+            return best;
+        }
+
+        void queueTap(Key k,long downAt){
+            if(k==null)return;
+            pendingTaps.add(new Object[]{k,downAt});
+            // Flush in down-time order; wait briefly for an earlier
+            // finger still down, max 80ms, so rollover never inverts.
+            long earliest=Long.MAX_VALUE;
+            for(long t:pointerDownAt.values())earliest=Math.min(earliest,t);
+            if(pointerDownAt.isEmpty()||earliest>=downAt){flushTaps();return;}
+            if(flushPending!=null)handler.removeCallbacks(flushPending);
+            flushPending=()->flushTaps();
+            handler.postDelayed(flushPending,80);
+        }
+        void flushTaps(){
+            if(flushPending!=null)handler.removeCallbacks(flushPending);
+            java.util.Collections.sort(pendingTaps,(a,b)->Long.compare((Long)a[1],(Long)b[1]));
+            java.util.ArrayList<Object[]> taps=new java.util.ArrayList<>(pendingTaps);
+            pendingTaps.clear();
+            for(Object[] t:taps)handleTap((Key)t[0]);
+            invalidate();
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            float x = e.getX(), y = e.getY();
+            lastTouchAt = System.currentTimeMillis();
+            if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                clearPressedState();
+                return true;
+            }
+            if (Prefs.b(getContext(), "dev_overlay_touch", false)
+                    && !Prefs.b(getContext(), "dev_safe_mode", false)) {
+                devTouches.clear();
+                for (int i = 0; i < e.getPointerCount(); i++)
+                    devTouches.add(new float[]{e.getX(i), e.getY(i)});
+                if (e.getActionMasked() == MotionEvent.ACTION_UP
+                        || e.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                    devTouches.clear();
+            }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    // ACTION_DOWN means no finger was down: any pressed
+                    // state still here is a leaked gesture. Clear it
+                    // before starting fresh.
+                    if (pressed != null || !extraPointers.isEmpty())
+                        clearPressedState();
+                    previewNear = true;
+                    armPressedWatchdog();
+                    pressed = hit(x, y);
+                    downKey = pressed;
+                    if (pressed != null) devLastKey = pressed.id;
+                    startAnim(pressed);
+                    downX = lastX = x; downY = y; downTime = System.currentTimeMillis();
+                    longFired = false; gliding = false; cursorMoved=false; spaceAccum=0; glidePath = ""; pointerDownAt.put(e.getPointerId(0),System.currentTimeMillis()); if(pressed!=null)pointerKeys.put(e.getPointerId(0),pressed); commitOrder.down(e.getPointerId(0),System.currentTimeMillis()); if(pressed!=null&&pressed.id.equals("space"))TypingTools.Diag.spaceDown(); TypingTools.Diag.log("down key="+(pressed==null?"null":pressed.id)+" x="+(int)x+" y="+(int)y); glidePts.clear(); glidePts.add(new float[]{x, y});
+                    if (pressed != null && pressed.id.startsWith("char:") && pressed.label.length() == 1
+                            && Character.isLetter(pressed.label.charAt(0))) {
+                        glidePath = pressed.label.toLowerCase();
+                    }
+                    buzz();
+                    delHandled = false;
+                    if (hubEditing()) {
+                        // Search/snippet typing edits the panel query,
+                        // never the text field behind the keyboard.
+                        invalidate();
+                        return true;
+                    }
+                    if (pressed != null && pressed.id.equals("del")
+                            && !(shift || caps)) {
+                        // Delete on press-down like Gboard, not on release:
+                        // waiting for up made holds feel dead, then the old
+                        // long-press ate a whole word before repeating.
+                        deleteOne();
+                        delHandled = true;
+                        scheduleRepeat();
+                    } else {
+                        scheduleLongPress();
+                    }
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    glidePts.add(new float[]{x, y});
+                    // Slide-off: tap ownership stays with the down key,
+                    // but the preview hides once the finger leaves it.
+                    if (pressed != null && !gliding) {
+                        float m = dp(18);
+                        boolean near = x >= pressed.rect.left - m
+                            && x <= pressed.rect.right + m
+                            && y >= pressed.rect.top - m
+                            && y <= pressed.rect.bottom + m;
+                        if (near != previewNear) { previewNear = near; invalidate(); }
+                    }
+                    if (!hubEditing() && flag("patch_swipe_delete",true) && pressed != null && pressed.id.equals("del")
+                            && downX - x > dp(48) && !longFired) {
+                        longFired = true; cancelTimers(); deleteWord(); buzz();
+                        pressed = null; downKey = null; releaseAllAnims();
+                        invalidate(); return true;
+                    }
+                    Key k = hit(x, y);
+                    // spacebar swipe = move cursor
+                    if (!hubEditing() && pressed != null && pressed.id.equals("space")) {
+                        if(flag("patch_swipe_hide",false)&&TypingTools.isHideSwipe(y-downY,dp(72))){TypingTools.Diag.spaceDropped("hide swipe");clearPressedState();requestHideSelf(0);return true;}
+                        float dx = x - lastX; spaceAccum += dx;
+                        if (TypingTools.isCursorSwipe(spaceAccum,dp(24))) {
+                            cursorMoved=true;
+                            if(flag("patch_free_cursor",true)||flag("patch_trackpad",false))moveCursor(spaceAccum > 0 ? 1 : -1);
+                            spaceAccum=0; buzz();
+                        }
+                        lastX = x;
+                        return true;
+                    }
+                    if(flag("patch_swipe_dismiss",true)&&pressed!=null&&toolbar.contains(pressed)&&y-downY>dp(56)){clearPressedState();requestHideSelf(0);return true;}
+                    if(!hubEditing()&&flag("patch_upflick",true)&&pressed!=null&&pressed.id.startsWith("char:")&&downY-y>dp(44)&&!longFired){
+                        longFired=true;commit(pressed.label.toUpperCase());buzz();
+                        cancelTimers(); pressed=null; downKey=null;
+                        releaseAllAnims(); invalidate(); return true;}
+                    if (Prefs.glide(getContext()) && mode == MODE_ALPHA && !hubEditing() && k != null
+                            && k.id.startsWith("char:") && k.label.length() == 1
+                            && Character.isLetter(k.label.charAt(0))) {
+                        String ch = k.label.toLowerCase();
+                        if (!glidePath.endsWith(ch)) glidePath += ch;
+                        if (glidePath.length() >= 3 && Math.hypot(x - downX, y - downY) > dp(40)) {
+                            if (!gliding) { gliding = true; cancelTimers(); }
+                        }
+                        if (gliding && k != pressed) {
+                            releaseAnim(pressed); pressed = k; previewNear = true; startAnim(k);
+                            invalidate();
+                        }
+                    } else if (!gliding && k != pressed) {
+                        // Finger drift never retargets a tap. The down key
+                        // owns it; this was space turning into period/comma.
+                        TypingTools.Diag.log("drift ignored down="+(pressed==null?"null":pressed.id)+" over="+(k==null?"null":k.id));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    cancelTimers();
+                    Key k = downKey != null ? downKey : pressed;
+                    // Rollover: primary already lifted via POINTER_UP,
+                    // so this final UP is the remaining finger. Its key
+                    // lives only in pointerKeys; commit it instead of
+                    // dropping the tap and leaking its highlight.
+                    Key lastKey = pointerKeys.get(e.getPointerId(e.getActionIndex()));
+                    boolean rolloverTap = false;
+                    if (k == null && lastKey != null
+                            && (lastKey.id.startsWith("char:")
+                                || lastKey.id.equals("space")
+                                || lastKey.id.equals("enter")
+                                || lastKey.id.equals("del")
+                                || lastKey.id.equals("shift")
+                                || lastKey.id.startsWith("sugg:"))) {
+                        k = lastKey; rolloverTap = true;
+                    }
+                    pressed = null; previewNear = true;
+                    releaseAllAnims();
+                    boolean wasGlide = gliding; gliding = false;
+                    if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                        TypingTools.Diag.cancelled(k==null?"null":k.id);
+                        if(k!=null&&k.id.equals("space"))TypingTools.Diag.spaceDropped("ACTION_CANCEL");
+                        commitOrder.done(e.getPointerId(0)); downKey=null; pointerKeys.clear(); pointerDownAt.clear(); extraPointers.clear(); pendingTaps.clear(); releaseAllAnims(); invalidate(); return true;
+                    }
+                    if (wasGlide && hit(x,y)!=null && hit(x,y).id.equals("space")) {
+                        glidePath=""; commit(" ");
+                        downKey=null; extraPointers.clear(); pointerKeys.clear();
+                        pointerDownAt.clear(); releaseAllAnims();
+                        invalidate(); return true;
+                    }
+                    if (wasGlide && glidePath.length() >= 3 && !hubEditing()) {
+                        String w = glideWord(glidePath);
+                        if (w != null) {
+                            String out = (shift || caps) ? Character.toUpperCase(w.charAt(0)) + w.substring(1) : w;
+                            if (caps) out = w.toUpperCase();
+                            InputConnection c = ic();
+                            if (c != null) c.commitText(out + " ", 1);
+                            currentWord = "";
+                            if (shift && !caps) shift = false;
+                            recordBigram(prevWord, w);
+                            prevWord = w; sentenceStart = false; toast("glide: " + w);
+                        } else {
+                            toast("did not catch that glide (" + glidePath + "). slower, hit the first and last letters");
+                        }
+                        glidePath = "";
+                        downKey=null; extraPointers.clear(); pointerKeys.clear();
+                        pointerDownAt.clear(); releaseAllAnims();
+                        invalidate(); return true;
+                    }
+                    glidePath = "";
+                    boolean toolbarKey = k != null && (toolbar.contains(k)
+                            || toolbar2.contains(k) || k.id.startsWith("sugg:")
+                            || k.id.startsWith("paste:"));
+                    if (toolbarKey && Math.hypot(x-downX,y-downY)>dp(56)) k = null;
+                    if(k!=null&&k.id.equals("space")&&!rolloverTap&&!TypingTools.shouldCommitTap(k.id,System.currentTimeMillis()-downTime,x-downX,y-downY,longFired,cursorMoved,gliding)){
+                        TypingTools.Diag.spaceDropped("longFired="+longFired+" cursorMoved="+cursorMoved);
+                        k=null;
+                    }
+                    downKey = null; commitOrder.done(e.getPointerId(0));
+                    int modeBefore = mode, pageBefore = toolbarPage;
+                    int catBefore = emojiCat, epBefore = emojiPage;
+                    boolean expBefore = toolbarExpanded, capsBefore = caps;
+                    long primaryDownAt=pointerDownAt.containsKey(e.getPointerId(e.getActionIndex()))
+                        ?pointerDownAt.remove(e.getPointerId(e.getActionIndex())):downTime;
+                    pointerKeys.remove(e.getPointerId(e.getActionIndex()));
+                    if (k != null && !longFired
+                            && !(k.id.equals("del") && delHandled)) queueTap(k,primaryDownAt);
+                    delHandled = false;
+                    // ACTION_UP = no fingers remain. Nothing pressed,
+                    // previewed or highlighted may survive it.
+                    extraPointers.clear(); pointerKeys.clear();
+                    pointerDownAt.clear(); releaseAllAnims();
+                    // Normal letter taps used to rebuild every key object,
+                    // which orphaned the release animation and churned
+                    // allocations. Rebuild only when structure changed.
+                    if (mode != modeBefore || toolbarPage != pageBefore
+                            || emojiCat != catBefore || emojiPage != epBefore
+                            || toolbarExpanded != expBefore || caps != capsBefore
+                            || (k != null && (k.id.equals("clip")
+                                    || k.id.startsWith("hub")
+                                    || k.id.equals("toolbarmenu")
+                                    || k.id.equals("incognito")
+                                    || k.id.startsWith("paste:")
+                                    || k.id.equals("clipclear"))))
+                        build();
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    armPressedWatchdog();
+                    int idx = e.getActionIndex();
+                    Key k = hit(e.getX(idx), e.getY(idx));
+                    if (k != null) {
+                        extraPointers.put(e.getPointerId(idx), k); pointerKeys.put(e.getPointerId(idx),k); pointerDownAt.put(e.getPointerId(idx),System.currentTimeMillis()); commitOrder.down(e.getPointerId(idx),System.currentTimeMillis()); if(k.id.equals("space"))TypingTools.Diag.spaceDown(); TypingTools.Diag.log("pointer down key="+k.id);
+                        devLastKey = k.id;
+                        startAnim(k); buzz(); invalidate();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int idx = e.getActionIndex();
+                    int pid = e.getPointerId(idx);
+                    Key k = pointerKeys.remove(pid);
+                    extraPointers.remove(pid);
+                    Long downAt = pointerDownAt.remove(pid);
+                    if (k != null) {
+                        boolean wasPrimary = (k == downKey);
+                        if (!wasPrimary) releaseAnimIfUnheld(k);
+                        if (wasPrimary) {
+                            // Primary lifted first in rollover: commit it,
+                            // clear singleton gesture state, remaining
+                            // finger finishes via ACTION_UP.
+                            cancelTimers();
+                            if (!longFired && !cursorMoved && !gliding
+                                    && !(k.id.equals("del") && delHandled))
+                                queueTap(k, downAt==null?downTime:downAt);
+                            else if(k.id.equals("space"))
+                                TypingTools.Diag.spaceDropped("primary pointer up longFired="+longFired+" cursor="+cursorMoved+" glide="+gliding);
+                            pressed=null; downKey=null; previewNear=true; longFired=false;
+                            releaseAnimIfUnheld(k);
+                            gliding=false; glidePath=""; delHandled=false;
+                        } else if (k.id.startsWith("char:") || k.id.equals("space")
+                                || k.id.equals("enter") || k.id.equals("del")
+                                || k.id.equals("shift") || k.id.startsWith("sugg:")) {
+                            queueTap(k, downAt==null?System.currentTimeMillis():downAt);
+                        }
+                        commitOrder.done(pid);
+                        invalidate();
+                    }
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        // Held backspace: steady 33ms cadence, rate ramps smoothly from
+        // ~14 chars/sec to ~60 the longer you hold (batched deletes, one
+        // IPC per tick, no per-char resync or buzz). Steady cadence +
+        // growing batch feels smooth; shrinking intervals feel jittery.
+        // Toggle off = old steady repeat.
+        void scheduleRepeat() {
+            cancelRepeat();
+            repeatStartAt = android.os.SystemClock.uptimeMillis();
+            repeatCarry = 0;
+            repeatLastBuzz = 0;
+            final long initialDelay = Math.max(300,
+                    Prefs.i(getContext(), "longDelay", 380));
+            repeatNextAt = repeatStartAt + initialDelay;
+            repeatDel = new Runnable() {
+                public void run() {
+                    if (pressed == null || !pressed.id.equals("del")) return;
+                    long now = android.os.SystemClock.uptimeMillis();
+                    long held = now - repeatStartAt - initialDelay;
+                    int n;
+                    if (flag("patch_fast_backspace", true)) {
+                        double rate = 14 + 46 * (1 - Math.exp(-Math.max(0, held) / 1100.0));
+                        repeatCarry += rate * 0.033;
+                        n = (int) repeatCarry; // 0 on early ticks = ~14/sec
+                        repeatCarry -= n;
+                    } else {
+                        n = 1;
+                    }
+                    if (n > 0) deleteChars(n);
+                    if (now - repeatLastBuzz > 260) { buzz(); repeatLastBuzz = now; }
+                    invalidate();
+                    // postAtTime on a fixed grid: no drift, no jitter
+                    repeatNextAt += flag("patch_fast_backspace", true) ? 33 : 55;
+                    if (repeatNextAt < now) repeatNextAt = now + 33;
+                    handler.postAtTime(this, repeatNextAt);
+                }
+            };
+            handler.postAtTime(repeatDel, repeatNextAt);
+        }
+        void cancelRepeat() {
+            if (repeatDel != null) {
+                handler.removeCallbacks(repeatDel);
+                repeatDel = null;
+                syncFromField(); // one resync when the hold ends
+            }
+        }
+        void scheduleLongPress() {
+            if (hubEditing()) return;
+            if (longPress != null) handler.removeCallbacks(longPress);
+            final Key k = pressed;
+            if (k == null) return;
+            longPress = new Runnable() {
+                public void run() {
+                    if (pressed != k || gliding) return;
+                    if (k.id.startsWith("sugg:")) {
+                        int si = Integer.parseInt(k.id.substring(5));
+                        List<String> sg = drawnSugg != null ? drawnSugg : suggestions();
+                        if (si < sg.size() && sg.get(si).equals(QUICK_PASTE)) {
+                            longFired = true;
+                            quickPasteDismissed = quickPasteText;
+                            quickPasteText = null;
+                            toast("quick paste dismissed");
+                            buzz();
+                        } else if (si < sg.size()) {
+                            String w = sg.get(si).replace("\uFF0B","").replace("✓ ","")
+                                    .replace("\u201c","").replace("\u201d","");
+                            if (w.matches("[a-z']+")) {
+                                longFired = true;
+                                java.util.Map<String,Integer> ud = userDict();
+                                if (ud.containsKey(w) && ud.get(w) >= 90) removeFromDictionary(w);
+                                else addToDictionary(w);
+                                buzz();
+                            }
+                        }
+                        build(); invalidate(); return;
+                    }
+                    if (k.id.equals("del")) { /* repeat owns the hold; swipe left = word */ }
+                    else if (k.id.equals("hub")) { longFired = true; openAppTab(null); buzz(); }
+                    else if (k.id.equals("mic") || (k.id.equals("space") && flag("patch_space_long_picker",false))) { longFired = true; showPicker(); }
+                    else if (flag("patch_long_edit",true)&&mode==MODE_ALPHA&&"acxvz".contains(k.label.toLowerCase())&&k.id.startsWith("char:")) {
+                        longFired=true;String l=k.label.toLowerCase();
+                        if(l.equals("a"))editAction(android.R.id.selectAll);else if(l.equals("c"))editAction(android.R.id.copy);
+                        else if(l.equals("x"))editAction(android.R.id.cut);else if(l.equals("v"))editAction(android.R.id.paste);
+                        else if(l.equals("z")){InputConnection c=ic();if(c!=null)c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_Z));}
+                        toast("Edit: "+l.toUpperCase());buzz();}
+                    else if (mode==MODE_EMOJI&&k.id.startsWith("char:")) {
+                        longFired=true;String fav=Prefs.sp(getContext()).getString("favEmoji","🔥 😂 ❤️ 👍 💜 🖤 ✨ 💯");
+                        if(!fav.contains(k.label)){Prefs.sp(getContext()).edit().putString("favEmoji",(k.label+" "+fav).trim()).apply();toast("★ saved");}buzz();}
+                    else if (k.id.startsWith("paste:")) {
+                        longFired=true;if(k.data!=null){togglePin(k.data);toast("pin flipped");}buzz();}
+                    else if (k.sub != null && mode == MODE_ALPHA && flag("patch_long_numbers",true)) { longFired = true; commit(k.sub); buzz(); }
+                    else if (k.id.equals("char:,") ) { longFired = true; commit("!"); }
+                    else if (k.id.equals("char:.")) { longFired = true; commit("?"); }
+                    build(); invalidate();
+                }
+            };
+            handler.postDelayed(longPress, Prefs.i(getContext(),"longDelay",380));
+        }
+        void cancelTimers() {
+            cancelRepeat();
+            if (longPress != null) handler.removeCallbacks(longPress);
+        }
+
+
+        // Typing while hub search / snippet editing is active edits the
+        // panel, not the app behind the keyboard.
+        boolean handleHubEditingTap(Key k) {
+            String id = k.id;
+            if (id.equals("hub")) {
+                hubSearchTarget = -1; snippetStage = -1;
+                mode = MODE_HUB; build(); invalidate(); return true;
+            }
+            if (id.equals("hubclear")) {
+                if (snippetStage == 0) snippetShortcut = ";";
+                else if (snippetStage == 1) snippetValue = "";
+                else hubQuery = "";
+                build(); invalidate(); return true;
+            }
+            if (id.equals("hubdone") || id.equals("enter")) {
+                finishHubEditing();
+                return true;
+            }
+            if (id.equals("del")) {
+                if (snippetStage == 0 && snippetShortcut.length() > 1)
+                    snippetShortcut = snippetShortcut.substring(
+                            0, snippetShortcut.length() - 1);
+                else if (snippetStage == 1 && !snippetValue.isEmpty())
+                    snippetValue = snippetValue.substring(
+                            0, snippetValue.length() - 1);
+                else if (hubSearchTarget >= 0 && !hubQuery.isEmpty())
+                    hubQuery = hubQuery.substring(0, hubQuery.length() - 1);
+                build(); invalidate(); return true;
+            }
+            if (id.equals("shift")) {
+                long now = System.currentTimeMillis();
+                if (now - lastShiftTap < 350) { caps = !caps; shift = false; }
+                else if (caps) { caps = false; shift = false; }
+                else shift = !shift;
+                lastShiftTap = now;
+                build(); invalidate(); return true;
+            }
+            if (id.equals("sym")) { mode = MODE_SYM; build(); invalidate(); return true; }
+            if (id.equals("sym2")) { mode = MODE_SYM2; build(); invalidate(); return true; }
+            if (id.equals("abc")) { mode = MODE_ALPHA; build(); invalidate(); return true; }
+            String text = null;
+            if (id.startsWith("char:")) text = id.substring(5);
+            else if (id.equals("space")) text = " ";
+            if (text == null) return true; // swallow other keys while editing
+            if (text.length() == 1 && Character.isLetter(text.charAt(0))
+                    && (shift || caps))
+                text = text.toUpperCase();
+            if (shift && !caps) shift = false;
+            if (snippetStage == 0) {
+                if (!text.equals(" ") && !text.equals("="))
+                    snippetShortcut += text.toLowerCase();
+            } else if (snippetStage == 1) {
+                snippetValue += text;
+            } else {
+                hubQuery += text.toLowerCase();
+            }
+            build(); invalidate(); return true;
+        }
+        void finishHubEditing() {
+            if (snippetStage == 0) {
+                String sc = snippetShortcut.trim();
+                if (sc.length() < 2 || !sc.startsWith(";")) {
+                    toast("shortcut needs to look like ;ty");
+                    return;
+                }
+                snippetStage = 1; mode = MODE_ALPHA;
+                build(); invalidate(); return;
+            }
+            if (snippetStage == 1) {
+                String sc = snippetShortcut.trim();
+                String val = snippetValue.trim();
+                if (val.isEmpty()) { toast("type the snippet text first"); return; }
+                List<String[]> custom = new ArrayList<>();
+                for (String[] sn : snippetList())
+                    if (sn[2].equals("custom") && !sn[0].equals(sc)
+                            && !sn[0].equals(snippetOriginal))
+                        custom.add(sn);
+                custom.add(new String[]{sc, val, "custom"});
+                saveSnippets(custom);
+                snippetStage = -1; snippetOriginal = null; hubTab = 2; hubPage = 0;
+                mode = MODE_HUB;
+                toast("snippet " + sc + " saved");
+                build(); invalidate(); return;
+            }
+            int target = hubSearchTarget;
+            hubSearchTarget = -1;
+            hubTab = target == 1 ? 1 : 0;
+            hubPage = 0;
+            mode = MODE_HUB;
+            build(); invalidate();
+        }
+
+        void handleTap(Key k) {
+            String id = k.id;
+            if (hubEditing() && handleHubEditingTap(k)) return;
+            if (id.equals("hub")) {
+                if (mode == MODE_HUB) { mode = MODE_ALPHA; }
+                else {
+                    saveClip(); pruneClipsNow();
+                    mode = MODE_HUB; toolbarExpanded = false;
+                }
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("hubtab:")) {
+                hubTab = HubTools.clampHubTab(
+                        Integer.parseInt(id.substring(7)));
+                hubPage = 0; hubClipSettings = false; hubQuery = "";
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubprev")) { hubPage = Math.max(0, hubPage - 1); build(); invalidate(); return; }
+            if (id.equals("hubnext")) { hubPage++; build(); invalidate(); return; }
+            if (id.equals("hubsearch:0") || id.equals("hubsearch:1")) {
+                hubSearchTarget = id.endsWith(":0") ? 0 : 1;
+                mode = MODE_ALPHA; build(); invalidate(); return;
+            }
+            if (id.equals("hubclipsettings")) {
+                hubClipSettings = !hubClipSettings; hubPage = 0;
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubclipsettingsmore")) {
+                hubPage = hubPage == 0 ? 1 : 0;
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubretention")) {
+                int ri = (HubTools.retentionIndex(clipRetentionH()) + 1)
+                        % HubTools.RETENTION_HOURS.length;
+                Prefs.sp(getContext()).edit()
+                        .putInt("clipRetentionH", HubTools.RETENTION_HOURS[ri])
+                        .apply();
+                pruneClipsNow(); // enforce immediately
+                toast("clips kept for " + HubTools.RETENTION_NAMES[ri]);
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("hubcliplimit:")) {
+                int v = HubTools.clampClipLimit(clipLimit()
+                        + Integer.parseInt(id.substring(13)));
+                Prefs.sp(getContext()).edit().putInt("clipLimit", v)
+                        .putBoolean("patch_clip_long", true).apply();
+                pruneClipsNow();
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("hubpinlimit:")) {
+                int v = HubTools.clampPinnedLimit(clipPinnedLimit()
+                        + Integer.parseInt(id.substring(12)));
+                Prefs.sp(getContext()).edit()
+                        .putInt("clipPinnedLimit", v).apply();
+                pruneClipsNow();
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("hubtoggle:")) {
+                String key = id.substring(10);
+                boolean def = !key.equals("patch_incognito");
+                boolean v = !flag(key, def);
+                Prefs.sp(getContext()).edit().putBoolean(key, v).apply();
+                if (key.startsWith("patch_clip")) pruneClipsNow();
+                suggCache = null;
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubpaste")) {
+                if (k.data != null) { commit(k.data); mode = MODE_ALPHA; }
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubpin")) {
+                if (k.data != null) togglePin(k.data);
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubclipdel")) {
+                if (k.data != null) deleteClip(k.data);
+                toast("clip deleted");
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubclipclear")) {
+                clearClips(); toast("history cleared, pins stay");
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("hubemojicat:")) {
+                emojiCat = Integer.parseInt(id.substring(12));
+                emojiPage = 0; hubPage = 0; hubQuery = "";
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubtone")) {
+                int tone = (Math.max(0, Math.min(5,
+                        Prefs.i(getContext(), "emojiTone", 0))) + 1) % 6;
+                Prefs.sp(getContext()).edit().putInt("emojiTone", tone).apply();
+                toast(tone == 0 ? "skin tone: default"
+                        : "skin tone " + tone + " of 5");
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubemoji")) {
+                if (k.data != null) {
+                    int tone = Math.max(0, Math.min(5,
+                            Prefs.i(getContext(), "emojiTone", 0)));
+                    commit(HubTools.applySkinTone(k.data, tone));
+                    recordEmojiUse(k.data);
+                }
+                invalidate(); return;
+            }
+            if (id.equals("hubsnipuse")) {
+                String ex = k.data == null ? null : expandSnippet(k.data);
+                if (ex != null && !ex.isEmpty()) commit(ex);
+                else if (ex != null) toast("nothing to paste");
+                mode = MODE_ALPHA; build(); invalidate(); return;
+            }
+            if (id.equals("hubsnipadd")) {
+                snippetStage = 0; snippetShortcut = ";"; snippetValue = ""; snippetOriginal = null;
+                mode = MODE_ALPHA; build(); invalidate(); return;
+            }
+            if (id.equals("hubsnipedit")) {
+                for (String[] sn : snippetList())
+                    if (sn[0].equals(k.data)) {
+                        snippetShortcut = sn[0]; snippetValue = sn[1];
+                        snippetOriginal = sn[0];
+                    }
+                snippetStage = 0; mode = MODE_ALPHA;
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubsnipdel")) {
+                List<String[]> custom = new ArrayList<>();
+                for (String[] sn : snippetList())
+                    if (sn[2].equals("custom") && !sn[0].equals(k.data))
+                        custom.add(sn);
+                saveSnippets(custom);
+                toast("snippet deleted");
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubonehand")) {
+                int oh = (Math.max(0, Math.min(2,
+                        Prefs.i(getContext(), "oneHand", 0))) + 1) % 3;
+                Prefs.sp(getContext()).edit().putInt("oneHand", oh)
+                        .putBoolean("patch_onehand", true).apply();
+                toast(oh == 0 ? "one-hand off"
+                        : oh == 1 ? "one-hand left" : "one-hand right");
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubfloating")) {
+                boolean v = !flag("patch_floating", false);
+                Prefs.sp(getContext()).edit()
+                        .putBoolean("patch_floating", v).apply();
+                toast(v ? "floating on" : "floating off");
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubresize")) {
+                int h = Prefs.i(getContext(), "height", 86);
+                int next = h < 95 ? 100 : h < 110 ? 118 : 86;
+                Prefs.sp(getContext()).edit().putInt("height", next)
+                        .putBoolean("patch_custom_height", true).apply();
+                toast("keyboard height " + next + "%");
+                refresh(); return;
+            }
+            if (id.equals("hubthemes")) { openAppTab("Themes"); return; }
+            if (id.equals("hubanimations")) { openAppTab("Settings"); return; }
+            if (id.equals("hubroot")) {
+                if (Prefs.b(getContext(), "showRootTab", true)) openAppTab("Root");
+                else toast("root tab is hidden in sleekboard settings");
+                return;
+            }
+            if (id.equals("hubdev")) {
+                if (Prefs.b(getContext(), "showDevTab", true)) openAppTab("Dev");
+                else toast("dev tab is hidden in sleekboard settings");
+                return;
+            }
+            if (id.equals("hubswitchkb")) { showPicker(); return; }
+            if (id.equals("hubtoolbarstyle")) {
+                int next = hubToolbar() ? HubTools.TOOLBAR_LEGACY
+                        : HubTools.TOOLBAR_HUB;
+                Prefs.sp(getContext()).edit().putInt("toolbarStyle", next)
+                        .putBoolean("patch_hub_toolbar", true).apply();
+                toast(next == HubTools.TOOLBAR_HUB
+                        ? "one hub button toolbar" : "pinned toolbar buttons");
+                mode = MODE_ALPHA; build(); invalidate(); return;
+            }
+            if (id.equals("hubposition")) {
+                int next = Prefs.i(getContext(), "hubPosition", 0) == 1 ? 0 : 1;
+                Prefs.sp(getContext()).edit()
+                        .putInt("hubPosition", next).apply();
+                build(); invalidate(); return;
+            }
+            if (id.equals("hubanim")) {
+                int next = (Math.max(0, Math.min(18,
+                        Prefs.i(getContext(), "animStyle", 0))) + 1) % 19;
+                Prefs.sp(getContext()).edit().putInt("animStyle", next)
+                        .putBoolean("patch_key_anim", next != 12).apply();
+                build(); invalidate(); return;
+            }
+            if (id.startsWith("char:")) {
+                String ch = id.substring(5);
+                if (mode == MODE_EMOJI && ch.length() > 1) {
+                    recordEmojiUse(ch);
+                    ch = HubTools.applySkinTone(ch, Math.max(0, Math.min(5,
+                            Prefs.i(getContext(), "emojiTone", 0))));
+                }
+                boolean wasShift = shift;
+                if (ch.length() == 1 && Character.isLetter(ch.charAt(0)) && (shift || caps)) ch = ch.toUpperCase();
+                commit(ch);
+                if (wasShift && !caps && ch.length() == 1
+                        && Character.isLetter(ch.charAt(0))) shift = false;
+            } else if (id.equals("shift")) {
+                long now = System.currentTimeMillis();
+                if (now - lastShiftTap < 350) { caps = !caps; shift = false; }
+                else if (caps) { caps = false; shift = false; }
+                else shift = !shift;
+                lastShiftTap = now;
+            } else if (id.equals("del")) {
+                if((shift||caps)&&flag("patch_fwd_del",true)){InputConnection c=ic();if(c!=null)c.deleteSurroundingText(0,1);shift=false;}
+                else deleteOne();
+            } else if (id.equals("fwddel")) { InputConnection c=ic();if(c!=null)c.deleteSurroundingText(0,1);
+            } else if (id.equals("incognito")) { boolean v=!Prefs.b(getContext(),"patch_incognito",false);Prefs.sp(getContext()).edit().putBoolean("patch_incognito",v).apply();toast(v?"incognito on, shh":"incognito off");
+            } else if (id.equals("snippets")) {
+                hubTab = 2; hubPage = 0; mode = MODE_HUB;
+                build(); invalidate();
+            } else if (id.equals("settings")) { try{Intent i=new Intent(getContext(),MainActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}catch(Exception ignored){}
+            } else if (id.startsWith("cursor:")) { String d=id.substring(7);if(d.equals("-1"))moveCursor(-1);else if(d.equals("1"))moveCursor(1);else{InputConnection c=ic();int code=d.equals("up")?KeyEvent.KEYCODE_DPAD_UP:KeyEvent.KEYCODE_DPAD_DOWN;if(c!=null){c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}}
+            } else if (id.equals("key:esc")) { InputConnection c=ic();if(c!=null){c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ESCAPE));c.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_ESCAPE));}
+            } else if (id.equals("space")) {
+                commit(" ");
+            } else if (id.equals("enter")) {
+                enter();
+            } else if (id.equals("sym")) mode = MODE_SYM;
+            else if (id.equals("sym2")) mode = MODE_SYM2;
+            else if (id.equals("abc")) mode = MODE_ALPHA;
+            else if (id.equals("emoji")) {
+                if (hubToolbar()) { hubTab = 1; hubPage = 0; mode = MODE_HUB; }
+                else mode = (mode == MODE_EMOJI ? MODE_ALPHA : MODE_EMOJI);
+                build(); invalidate();
+            }
+            else if (id.equals("clip")) {
+                saveClip(); pruneClipsNow(); toolbarExpanded = false;
+                if (hubToolbar()) { hubTab = 0; hubPage = 0; mode = MODE_HUB; }
+                else mode = (mode == MODE_CLIP ? MODE_ALPHA : MODE_CLIP);
+                if (view != null) view.refresh();
+            }
+            else if (id.equals("toolbarmenu")) {
+                if (!toolbarExpanded) { toolbarExpanded = true; toolbarPage = 0; }
+                else if (toolbarPage == 0) toolbarPage = 1;
+                else { toolbarExpanded = false; toolbarPage = 0; }
+                if (view != null) view.refresh();
+            }
+            else if (id.equals("numpad")) { mode = MODE_NUMPAD; toolbarExpanded = false; if (view != null) view.refresh(); }
+            else if (id.equals("kaomoji")) { mode = MODE_KAOMOJI; toolbarExpanded = false; if (view != null) view.refresh(); }
+            else if (id.startsWith("face:")) { commit(id.substring(5) + " "); }
+            else if (id.startsWith("emojicat:")) { emojiCat = Integer.parseInt(id.substring(9)); emojiPage = 0; }
+            else if (id.equals("globe")) {
+                int li = (Math.max(0, Math.min(4, Prefs.i(getContext(), "layoutIdx", 0))) + 1) % 5;
+                Prefs.sp(getContext()).edit().putInt("layoutIdx", li).apply();
+                toast(new String[]{"QWERTY","QWERTZ","AZERTY","Dvorak","Colemak"}[li] + " layout");
+            }
+            else if (id.equals("undo") || id.equals("redo")) {
+                InputConnection c = ic();
+                if (c != null) {
+                    int code = id.equals("undo") ? KeyEvent.KEYCODE_Z : KeyEvent.KEYCODE_Y;
+                    c.sendKeyEvent(new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, KeyEvent.META_CTRL_ON));
+                    c.sendKeyEvent(new KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, KeyEvent.META_CTRL_ON));
+                }
+            }
+            else if (id.startsWith("case:")) {
+                InputConnection c = ic();
+                if (c != null) {
+                    CharSequence sel = c.getSelectedText(0);
+                    String src = sel != null && sel.length() > 0 ? sel.toString() : null;
+                    int del = 0;
+                    if (src == null && !currentWord.isEmpty()) {
+                        CharSequence b = c.getTextBeforeCursor(currentWord.length(), 0);
+                        if (b != null) { src = b.toString(); del = src.length(); }
+                    }
+                    if (src != null && !src.isEmpty()) {
+                        String out;
+                        if (id.equals("case:upper")) out = src.toUpperCase();
+                        else if (id.equals("case:lower")) out = src.toLowerCase();
+                        else out = Character.toUpperCase(src.charAt(0)) + src.substring(1).toLowerCase();
+                        if (del > 0) c.deleteSurroundingText(del, 0);
+                        c.commitText(out, 1);
+                        currentWord = out.toLowerCase();
+                    } else toast("select text or type a word first");
+                }
+            }
+            else if (id.equals("appoff")) {
+                try { EditorInfo ei = getCurrentInputEditorInfo();
+                    if (ei != null && ei.packageName != null) {
+                        String no = Prefs.sp(getContext()).getString("noSuggestApps", "");
+                        java.util.List<String> apps = new ArrayList<>();
+                        if (no != null && !no.isEmpty()) for (String a : no.split(",")) apps.add(a);
+                        if (apps.contains(ei.packageName)) { apps.remove(ei.packageName); toast("suggestions back on in this app"); }
+                        else { apps.add(ei.packageName); toast("suggestions off in this app"); }
+                        StringBuilder sb = new StringBuilder();
+                        for (String a : apps) { if (sb.length() > 0) sb.append(','); sb.append(a); }
+                        Prefs.sp(getContext()).edit().putString("noSuggestApps", sb.toString()).apply();
+                    }
+                } catch (Exception ignored) {}
+            }
+            else if (id.equals("mic")) startVoice();
+            else if (id.equals("hide")) requestHideSelf(0);
+            else if (id.equals("emojinext")) emojiPage++;
+            else if (id.equals("emojiprev")) emojiPage = Math.max(0, emojiPage - 1);
+            else if (id.equals("clipclear")) { clearClips(); toast("history cleared, pins stay"); }
+            else if (id.startsWith("paste:")) {
+                if (k.data != null) { commit(k.data); mode = MODE_ALPHA; }
+            } else if (id.startsWith("edit:")) {
+                String a = id.substring(5);
+                if (a.equals("all")) editAction(android.R.id.selectAll);
+                else if (a.equals("copy")) { editAction(android.R.id.copy); toast("copied"); }
+                else if (a.equals("cut")) { editAction(android.R.id.cut); toast("cut"); }
+                else if (a.equals("paste")) editAction(android.R.id.paste);
+            } else if (id.startsWith("sugg:")) {
+                int i = Integer.parseInt(id.substring(5));
+                List<String> s = drawnSugg != null ? drawnSugg : suggestions();
+                if (i < s.size()) pickSuggestion(s.get(i));
+            }
+        }
+    }
+}

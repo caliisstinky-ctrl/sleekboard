@@ -1,0 +1,29 @@
+# Build output
+build/
+app/build/
+.gradle/
+out/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Signing / secrets — never commit
+*.keystore
+*.jks
+keystore.properties
+local.properties
+.env
+.env.*
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+*~
+*.bak
+*.orig
+*.swp
+
+# Local sync / backup artifacts
+*.muse-github-snapshot-sync.json
