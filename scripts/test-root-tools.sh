@@ -2,7 +2,7 @@
 # Off-device logic tests for the Root tab helpers (pure Java, no Android).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-$HOME/jdk/current}"
+export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/default-java}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -151,7 +151,7 @@ awk '/mode == MODE_SYM2\) \{/,/mode == MODE_EMOJI/' "$IME" > /tmp/sb-sym2.txt
 grep -q 'row("★♥♪→←↑↓●○◆",null)' /tmp/sb-sym2.txt || fail9 "custom strip not tucked in =< page"
 grep -q 'isFunctionKey' "$IME" || fail9 "gboard function-key style missing"
 grep -q 'flag("patch_borders", false)' "$IME" || fail9 "borders not off by default"
-grep -q '0xFF000000,0xFF120A24,0xFF1A0F2E' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail9 "clean violet default theme missing"
+grep -q '0xFF000000,0xFF2A1B4D,0xFF3D2670' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail9 "clean violet default theme missing"
 echo "ok - static audit: clean ?123, strip tucked, gboard violet default"
 
 # --- v0.18.3 static audit: space toggle, auto-protect, typo learning ---
@@ -214,3 +214,15 @@ grep -q 'prefVersion' "$IME" || fail12 "cheap suggestion stamp missing"
 grep -q 'Choreographer' "$IME" || fail12 "vsync anim ticker missing"
 grep -q 'volatile boolean enabled' app/src/main/java/com/sleekkeyboard/app/TypingTools.java || fail12 "diag gate missing"
 echo "ok - static audit: v0.18.5 poppins regular + lag hunt"
+
+# --- v0.18.6 static audit: monet, flat keys, studio scroll, lag ---
+fail13(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'getWallpaperColors' app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail13 "monet wallpaper source missing"
+grep -q 'openAnimStudio' "$MAIN" || fail13 "animation studio opener missing"
+grep -q 'scrollToTag' "$MAIN" || fail13 "studio scroll missing"
+grep -q "p.setAlpha((int) (70 + 90" "$IME" && fail13 "key floor shadow still drawn"
+grep -q 'glossy top' "$IME" && fail13 "key gloss still drawn"
+grep -q 'flagCache' "$IME" || fail13 "flag cache missing"
+grep -q 'colCache' "$IME" || fail13 "draw colors cache missing"
+grep -q 'case "patch_monet"' "$MAIN" || fail13 "monet live readout missing"
+echo "ok - static audit: v0.18.6 monet/flat/studio/lag"

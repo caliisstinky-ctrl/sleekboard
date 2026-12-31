@@ -1,9 +1,32 @@
-# sleekboard v0.18.5
-yeah it's a keyboard. gboard vibes, my code tho. phantom violet amoled
-default, pink is just a tiny accent, don't start.
+# sleekboard v0.18.6
+yeah it's a keyboard. gboard vibes, my code tho. clean sleek dark-glass default (true black panel, violet-glass
+keys), pink is just a tiny accent, don't start.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.18.6 — monet fixed, clean default, flat keys:
+- monet actually works: wallpaper colors are read first (some
+  roms return a stock dynamic palette no matter the wallpaper,
+  which read as broken), system dynamic colors are the fallback.
+  stronger tint so a wallpaper change is unmistakable, live
+  swatches + hex in monet's options, and appearance toggles now
+  repaint the app instantly instead of silently writing the pref.
+- default Sleek theme redone: true black panel, violet-glass
+  keys (#2A1B4D) that actually stand off the panel (keys and
+  panel used to be the same color), lighter pressed/special,
+  poppins regular, pink tiny accent only.
+- flat gboard-style keys: floor shadow and gloss removed.
+  extrusion only on the 3d press presets; idle 3d keycaps is
+  now just a thin colored bottom edge. thinner press halo.
+- "open animation studio" buttons work: they scroll straight
+  to the studio card (before, the page rebuilt at the same
+  scroll spot and the studio sat below the fold = looked dead).
+- lag: flag() reads cached per pref version (touch/move/draw
+  paths), draw colors cached, suggestion stamp is an int hash,
+  animation demo stops drawing off-screen and runs 30fps.
+- installs over v0.18.5, same signer, settings/dictionary/
+  emails stay, no internet.
 
 new in v0.18.5 — snappy like gboard, poppins regular:
 - poppins regular everywhere by default (hub + board): medium

@@ -253,14 +253,19 @@ public final class AppearanceTools {
         int a3 = accent3 != 0 ? accent3 : shade(a1, 0.25f);
         int n1 = neutral1 != 0 ? neutral1 : shade(a1, -0.7f);
         int n2 = neutral2 != 0 ? neutral2 : shade(a1, -0.45f);
-        int bg = blendOver(n1, 0xFF000000, 235);
-        int key = blendOver(blendOver(n1, a1, 42), 0xFF000000, 150);
-        int special = blendOver(blendOver(n2, a2, 90), 0xFF000000, 110);
+        // Strong enough tint that a wallpaper change is unmistakable,
+        // still dark glass: bg near-black hue wash, keys clearly
+        // lifted from the panel, pressed/special lighter again.
+        int bg = blendOver(n1, 0xFF000000, 190);
+        int key = blendOver(a1, 0xFF000000, 88);
+        if (contrast(0xFFF7F2FF, key) < 5.0) key = shade(key, -0.3f);
+        int special = blendOver(a3, 0xFF000000, 115);
+        if (contrast(0xFFF7F2FF, special) < 4.0) special = shade(special, -0.3f);
         int text = 0xFFF7F2FF;
         int muted = blendOver(n2, 0xFF000000, 60);
         if (contrast(muted, key) < 2.2) muted = shade(muted, 0.35f);
         int accent = a1;
-        if (contrast(accent, key) < 2.0) accent = shade(a3, 0.15f);
+        if (contrast(accent, key) < 2.5) accent = shade(a1, 0.35f);
         return new int[]{bg, key, special, text, muted, accent};
     }
     /** 3-way fade color: a -> b -> c across t 0..1. */

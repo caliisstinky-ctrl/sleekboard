@@ -74,7 +74,7 @@ public class SleekImeService extends InputMethodService {
     String lastEditorKey = "";
     final Handler mainHandler = new Handler(Looper.getMainLooper());
     List<String> suggCache = null;
-    String suggCacheStamp = "";
+    int suggCacheStamp = Integer.MIN_VALUE;
     // Cheap cache invalidation: prefVersion bumps on ANY pref write
     // (listener below), fieldVersion on any word-state change. The
     // suggestion stamp used to hash the whole dictionary/bigram/email
@@ -1542,11 +1542,14 @@ public class SleekImeService extends InputMethodService {
         // draw frame -- including every 16ms animation tick. Now:
         // word state + version counters only. Email fragment is read
         // once inside computeSuggestions, only on a cache miss.
-        String stamp = currentWord + "|" + currentWordTyped + "|" + prevWord
-                + "|" + sentenceStart + "|" + fieldVersion + "|" + prefVersion
-                + "|" + (quickPasteValid() ? quickPasteAt : 0)
-                + "|" + cachedSensitive;
-        if (suggCache != null && stamp.equals(suggCacheStamp)) return suggCache;
+        int stamp = currentWord.hashCode() * 31 + currentWordTyped.hashCode();
+        stamp = stamp * 31 + prevWord.hashCode();
+        stamp = stamp * 31 + fieldVersion;
+        stamp = stamp * 31 + prefVersion;
+        stamp = stamp * 31 + (sentenceStart ? 1 : 0);
+        stamp = stamp * 31 + (cachedSensitive ? 1 : 0);
+        stamp = stamp * 31 + (quickPasteValid() ? (int) quickPasteAt : 0);
+        if (suggCache != null && stamp == suggCacheStamp) return suggCache;
         List<String> out = computeSuggestions();
         if (Prefs.b(this, "dev_typing_debug", false)) {
             boolean sens = sensitiveField();
@@ -1805,7 +1808,17 @@ public class SleekImeService extends InputMethodService {
     }
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
     boolean incognito(){return Prefs.b(this,"patch_incognito",false)||Prefs.b(this,"patch_always_incognito",false);}
-    boolean flag(String k,boolean d){return Prefs.b(this,k,d);}
+    final java.util.HashMap<String,Boolean> flagCache=new java.util.HashMap<>();
+    int flagCacheVer=-1;
+    boolean flag(String k,boolean d){
+        // Cached per prefVersion: flag() sits in touch/move/draw
+        // paths and SharedPreferences reads added up per frame.
+        if(flagCacheVer!=prefVersion){flagCache.clear();flagCacheVer=prefVersion;}
+        String ck=d?k+"=1":k+"=0";
+        Boolean v=flagCache.get(ck);
+        if(v==null){v=Prefs.b(this,k,d);flagCache.put(ck,v);}
+        return v;
+    }
     String expandSnippet(String w){
         if(!flag("patch_snippets",true))return null;
         java.text.SimpleDateFormat df=new java.text.SimpleDateFormat("MMM d, yyyy",java.util.Locale.US);
@@ -1977,6 +1990,7 @@ public class SleekImeService extends InputMethodService {
         // the pref listener / window show), not re-read from
         // SharedPreferences on every draw + animation tick.
         boolean cfgDirty = true;
+        int[] colCache = null; int colCacheVer = -1;
         long cfgAnimDur = 110;
         boolean cfgUpperLabels = false, cfgHideAccents = false;
         boolean cfgBorders = false, cfg3d = false, cfgPopup = true;
@@ -3110,7 +3124,11 @@ public class SleekImeService extends InputMethodService {
             long frameStart = System.nanoTime();
             super.onDraw(canvas);
             if (rows.isEmpty()) build();
-            int[] col = Prefs.colors(getContext());
+            if (colCache == null || colCacheVer != prefVersion || cfgDirty) {
+                colCache = Prefs.colors(getContext());
+                colCacheVer = prefVersion;
+            }
+            int[] col = colCache;
             snapshotAnimConfig(col);
             boolean devStats = cfgDevStats;
             boolean devSafe = cfgDevSafe;
@@ -3430,20 +3448,25 @@ public class SleekImeService extends InputMethodService {
             // Colored 3D base: extruded side walls + floor shadow
             // under the cap. Idle depth shows when patch_3d_keys is
             // on; 3D presets always extrude, deeper while pressed.
-            boolean threeD = style >= 19 || cfg3d;
+            // Flat Gboard-style keys by default: no floor shadow, no
+            // gloss. Extrusion only for the 3D press presets (19-22);
+            // idle 3D keycaps = a thin colored bottom edge, nothing else.
+            boolean threeD = style >= 19;
+            if (cfg3d && !threeD && !isToolbar && prog == 0f) {
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(AppearanceTools.blendOver(accent, col[1], 120));
+                p.setAlpha(255);
+                scratch2.set(r.left + corner * 0.6f, r.bottom,
+                        r.right - corner * 0.6f, r.bottom + dp(2));
+                canvas.drawRoundRect(scratch2, dp(1), dp(1), p);
+            }
             if (threeD && !isToolbar) {
                 float depth = dp(3) + (prog > 0f
                         ? dp(style == 22 ? 6 : 4.5f) * intensity * e : 0f);
                 int sideA = AppearanceTools.blendOver(accent, col[1],
                         prog > 0f ? 190 : 110);
                 int sideB = AppearanceTools.shade(sideA, -0.45f);
-                // floor shadow
                 p.setStyle(Paint.Style.FILL); p.setShader(null);
-                p.setColor(0xFF000000);
-                p.setAlpha((int) (70 + 90 * e));
-                scratch2.set(k.rect.left, k.rect.top + depth,
-                        k.rect.right, k.rect.bottom + depth);
-                canvas.drawRoundRect(scratch2, corner, corner, p);
                 // side walls: bottom + right faces of the extrusion
                 scratchPath.reset();
                 scratchPath.moveTo(r.left + corner, r.bottom);
@@ -3552,18 +3575,6 @@ public class SleekImeService extends InputMethodService {
                 canvas.drawRoundRect(r, keyCorner, keyCorner, p);
                 p.setAlpha(255);
             }
-            if (threeD && !isToolbar) { // glossy top face highlight
-                canvas.save();
-                scratchPath.reset();
-                scratchPath.addRoundRect(r, corner, corner, Path.Direction.CW);
-                canvas.clipPath(scratchPath);
-                p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFFFFF);
-                p.setAlpha((int) (26 + 40 * e));
-                scratch2.set(r.left, r.top, r.right,
-                        r.top + r.height() * 0.42f);
-                canvas.drawRect(scratch2, p);
-                p.setAlpha(255); canvas.restore();
-            }
             // Ripple / glow ring, clipped inside the keycap.
             if (prog > 0f && (style == 1 || style == 2)) {
                 canvas.save();
@@ -3608,7 +3619,7 @@ public class SleekImeService extends InputMethodService {
                     ? animGlow * e : 0f)) : 0f;
             if (halo > 0.02f) {
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(dp(1) + halo * dp(2f));
+                p.setStrokeWidth(dp(0.8f) + halo * dp(1.2f));
                 p.setColor(accent);
                 p.setAlpha((int) Math.min(255, 90 + 120 * Math.min(1f, halo)));
                 canvas.drawRoundRect(r, corner, corner, p);
@@ -3714,7 +3725,7 @@ public class SleekImeService extends InputMethodService {
         Key hit(float x, float y) {
             // No list allocation per touch/move: iterate in place.
             Key best=null; double bestScore=1e18;
-            float tol=dp(Prefs.b(getContext(),"dev_big_hitbox",false)?10:6);
+            float tol=dp(flag("dev_big_hitbox",false)?10:6);
             for(int pass=0;pass<2;pass++){
                 for(int src=0;src<3;src++){
                     java.util.List<Key> list = src==0?toolbar:src==1?toolbar2:null;

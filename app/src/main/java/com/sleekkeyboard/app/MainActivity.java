@@ -11,7 +11,7 @@ public class MainActivity extends Activity{
  java.util.List<RootTools.ThemeCandidate> pendingThemes=new ArrayList<>();
  java.util.List<RootTools.DictEntry> pendingDict=new ArrayList<>();String pendingDictSource="";
  static final int REQ_THEME_FILE=4101,REQ_DICT_FILE=4102,REQ_BACKUP_EXPORT=4103,REQ_BACKUP_IMPORT=4104,REQ_MODULE_ZIP=4105,REQ_ROOT_DATA_BACKUP=4106;
- String patchQuery="";String expandedPatch="";java.util.HashSet<String> openSections=new java.util.HashSet<>(java.util.Arrays.asList("Autocorrect"));String openDropdown="";ScrollView pageScroll;String builtTab=null;HashMap<String,Integer> scrollByTab=new HashMap<>();LinearLayout previewHolder;int[] previewCol;boolean building=false,wantSearchFocus=false;Handler handler=new Handler();Runnable searchRun;
+ String patchQuery="";String expandedPatch="";java.util.HashSet<String> openSections=new java.util.HashSet<>(java.util.Arrays.asList("Autocorrect"));String openDropdown="";ScrollView pageScroll;String builtTab=null;HashMap<String,Integer> scrollByTab=new HashMap<>();LinearLayout previewHolder;int[] previewCol;boolean building=false,wantSearchFocus=false;String scrollToTag=null;View animStudioCard=null;Handler handler=new Handler();Runnable searchRun;
  int dp(float v){return(int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable glass(int fill,int stroke,float r){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(r));g.setStroke(dp(1),stroke);return g;}
  GradientDrawable fill(int c,float r){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(r));return g;}
@@ -168,6 +168,15 @@ public class MainActivity extends Activity{
   else settings(col);
   root.addView(footer(col));
   setContentView(sv);pageScroll=sv;builtTab=tab;building=false;
+  if("animStudio".equals(scrollToTag)&&animStudioCard!=null){
+   scrollToTag=null;final View target=animStudioCard;
+   // The studio lives below the Theme section; without this the
+   // "open animation studio" buttons rebuilt the same page at the
+   // same scroll position and looked dead.
+   sv.post(()->sv.smoothScrollTo(0,Math.max(0,target.getTop()-dp(12))));
+   return;
+  }
+  scrollToTag=null;
   final int restoreY=scrollByTab.containsKey(tab)?scrollByTab.get(tab):0;
   if(restoreY>0){
    // restore after layout but before the first draw, so there's no
@@ -187,15 +196,17 @@ public class MainActivity extends Activity{
   final Path clipPath=new Path();
   boolean running=false;
   AnimDemoView(int[] c){super(MainActivity.this);col=c;}
-  protected void onAttachedToWindow(){super.onAttachedToWindow();running=true;postInvalidateDelayed(16);}
+  protected void onAttachedToWindow(){super.onAttachedToWindow();running=true;postInvalidateDelayed(33);}
   protected void onDetachedFromWindow(){running=false;super.onDetachedFromWindow();}
   protected void onWindowVisibilityChanged(int v){
    super.onWindowVisibilityChanged(v);
    running=v==VISIBLE;
-   if(running)postInvalidateDelayed(16);
+   if(running)postInvalidateDelayed(33);
   }
   protected void onDraw(Canvas cv){
    int w=getWidth(),h=getHeight();
+   if(w==0||h==0)return;
+   if(!getLocalVisibleRect(new Rect())){postInvalidateDelayed(300);return;}
    int style=Math.max(0,Math.min(22,Prefs.i(MainActivity.this,"animStyle",0)));
    int cmode=Math.max(0,Math.min(3,Prefs.i(MainActivity.this,"animColorMode",0)));
    int speed=Math.max(25,Math.min(300,Prefs.i(MainActivity.this,"animSpeed",200)));
@@ -276,7 +287,7 @@ public class MainActivity extends Activity{
    }
    p.setColor(col[4]);p.setTextSize(dp(11));p.setTypeface(Prefs.typeface(MainActivity.this,false));
    cv.drawText(ANIM_NAMES[style]+"  •  "+speed+"% speed  •  glow "+Prefs.i(MainActivity.this,"animGlow",100)+"%",w/2,h-dp(10),p);
-   if(running&&isShown())postInvalidateDelayed(16);
+   if(running&&isShown())postInvalidateDelayed(33);
   }
  }
  class BannerView extends View{
@@ -361,7 +372,7 @@ public class MainActivity extends Activity{
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.18.5 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.18.6 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -387,7 +398,7 @@ public class MainActivity extends Activity{
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.18.5  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.18.6  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -482,8 +493,8 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.18.5",col));nc.addView(h2("snappy like gboard, poppins regular",col));
-  nc.addView(body("\u2022 poppins regular everywhere by default \u2014 medium emphasis weight retired (ascii-art labels stay monospace so they line up).\n\u2022 lag hunt: suggestion strip no longer does a field read + dictionary hashing on every animation frame; theme/monet colors and keyboard config are cached instead of recomputed per frame; partial repaints only draw the keys they touch; label fitting is cached.\n\u2022 two-thumb rollover wait 45\u2192~16ms, press animation default 146\u2192110ms on vsync, learning/bigram writes deferred off the space commit, backspace inside a word no longer re-reads the field every tap.\n\u2022 diagnostics logging off unless a dev toggle is on. installs over, settings/dictionary/emails stay.",col));
+  nc.addView(eyebrow("new in v0.18.6",col));nc.addView(h2("monet fixed, clean default, flat keys",col));
+  nc.addView(body("\u2022 monet actually works: reads your wallpaper colors first (some roms hand back a stock palette), stronger tint, live swatches in its options, toggling it repaints instantly.\n\u2022 default Sleek theme redone clean: true black panel, violet-glass keys you can actually see, flat gboard-style, no key shadows.\n\u2022 open animation studio buttons now scroll straight to the studio.\n\u2022 less lag: flag reads cached, demo stops drawing off-screen. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
   sectionHead("test box","try it right now","instal + space  •  versoin + space  •  ur + space  •  12+3  •  ;date + space",col);
@@ -497,7 +508,7 @@ public class MainActivity extends Activity{
   root.addView(rowButton("⚙","settings","every toggle in sections, options open just that thing",col,v->{tab="Settings";build();}));
   root.addView(rowButton("◐","themes","tap one, it just loads",col,v->{tab="Themes";build();}));
   if(Prefs.b(this,"showRootTab",false))root.addView(rowButton("♛","root","optional, off by default, no su until you tap something",col,v->{tab="Root";build();}));
-  root.addView(rowButton("✨","key press animations","19 presets, color modes, palettes, live demo",col,v->openSetting("Theme","patch_key_anim")));
+  root.addView(rowButton("✨","key press animations","19 presets, color modes, palettes, live demo",col,v->openAnimStudio()));
   // gestures card
   LinearLayout gc=card(col);gc.addView(eyebrow("tricks",col));gc.addView(h2("the good stuff",col));
   gc.addView(body("• shift = capital, double tap = CAPS. shift+⌫ eats forward.\n• hold letters for numbers. hold a/c/x/v/z for edit stuff.\n• swipe space = cursor. swipe down = hide.\n• glide through letters. 📋 clips, ★ pin them. 😀 emoji, ★ favorites.\n• ;date ;time ;sig ;clip + space. 12+3, tap the answer.",col));
@@ -757,6 +768,11 @@ public class MainActivity extends Activity{
   "autofill, incognito, backup, root + dev tabs"};
  boolean settingsCategoryOpen=false;
  int settingsTab(){return SettingsCatalog.clampTab(Prefs.i(this,"settingsTab",3));}
+ void openAnimStudio(){
+  tab="Settings";settingsCategoryOpen=true;patchQuery="";
+  Prefs.sp(this).edit().putInt("settingsTab",SettingsCatalog.tabForSection("Theme")).apply();
+  openSections.clear();openSections.add("Theme");
+  expandedPatch="patch_key_anim";scrollToTag="animStudio";build();}
  void openSetting(String section,String key){
   tab="Settings";settingsCategoryOpen=true;
   Prefs.sp(this).edit().putInt("settingsTab",SettingsCatalog.tabForSection(section)).apply();
@@ -1020,6 +1036,7 @@ public class MainActivity extends Activity{
  }
  void animationStudio(int[] col){
   LinearLayout dc=card(col);dc.setBackground(glass(col[2],alpha(col[5],90),24));
+  animStudioCard=dc;
   dc.addView(eyebrow("key press animation studio",col));
   AnimDemoView demo=new AnimDemoView(col);
   demo.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(130)));
@@ -1190,6 +1207,22 @@ public class MainActivity extends Activity{
    case "patch_frosted":
     c.addView(miniSlider("frosted see-through (opacity)","transparency",30,100,"%",70,col));
     c.addView(body("lower is more see-through. it is alpha, not real blur, so it stays fast.",col));break;
+   case "patch_monet": {
+    int[] mp=Prefs.monetPalette(this);
+    if(mp==null)c.addView(body("no wallpaper colors readable on this rom yet — set a wallpaper, then reopen. system dynamic colors are the fallback.",col));
+    else{
+     c.addView(body("live from your wallpaper right now — change wallpaper and these change with it:",col));
+     LinearLayout swr=new LinearLayout(this);swr.setOrientation(LinearLayout.HORIZONTAL);
+     LinearLayout.LayoutParams swp=new LinearLayout.LayoutParams(-1,dp(34));swp.topMargin=dp(8);swr.setLayoutParams(swp);
+     for(int mc:mp){View v=new View(this);v.setBackground(fill(mc,10));
+      LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(0,-1,1);
+      vp.leftMargin=dp(3);vp.rightMargin=dp(3);v.setLayoutParams(vp);swr.addView(v);}
+     c.addView(swr);
+     c.addView(body("accent "+hexColor(mp[5])+"  •  keys "+hexColor(mp[1])+"  •  panel "+hexColor(mp[0])
+      +(Prefs.b(this,"patch_custom_accent",false)?"\nheads up: your custom accent is on, so it overrides the monet accent (keys/panel still follow the wallpaper).":""),col));
+    }
+    c.addView(primary("re-read wallpaper colors",col,v->{Prefs.invalidateColors();build();}));
+    break; }
    case "patch_amoled":
     c.addView(body("forces the keyboard background to true black on any theme. keys keep their theme color.",col));break;
    case "patch_rounded_panel": case "patch_key_shape":
@@ -1271,7 +1304,7 @@ public class MainActivity extends Activity{
     c.addView(primary("all themes",col,v->{tab="Themes";build();}));break;
    case "patch_key_anim": case "patch_anim_toolbar": case "patch_anim_release":
     c.addView(body("preset, color mode, palette, speed, intensity and glow are in the animation studio right below this section, with a live demo.",col));
-    c.addView(primary("open the animation studio",col,v->openSetting("Theme","")));break;
+    c.addView(primary("open the animation studio",col,v->openAnimStudio()));break;
    case "patch_custom_height": case "patch_accessibility":
     c.addView(miniSlider("keyboard height","height",62,135,"%",86,col));break;
    case "patch_split":
@@ -1508,7 +1541,8 @@ public class MainActivity extends Activity{
   opt.setOnClickListener(v->{expandedPatch=key.equals(expandedPatch)?"":key;build();});
   r.addView(opt);
   Switch sw=themedSwitch(col);sw.setChecked(Prefs.b(this,key,def));
-  sw.setOnCheckedChangeListener((v,c)->Prefs.sp(this).edit().putBoolean(key,c).apply());
+  sw.setOnCheckedChangeListener((v,c)->{Prefs.sp(this).edit().putBoolean(key,c).apply();
+   if(AppearanceTools.isAppearanceKey(key)){Prefs.invalidateColors();build();}});
   r.addView(sw);
   tx.setOnClickListener(v->sw.setChecked(!sw.isChecked()));
   return r;
@@ -1518,7 +1552,8 @@ public class MainActivity extends Activity{
   r.setPadding(dp(6),dp(8),dp(6),dp(8));
   r.addView(text(title,14,col[3],false),new LinearLayout.LayoutParams(0,-2,1));
   Switch sw=themedSwitch(col);sw.setChecked(Prefs.b(this,key,def));
-  sw.setOnCheckedChangeListener((v,cc)->Prefs.sp(this).edit().putBoolean(key,cc).apply());r.addView(sw);
+  sw.setOnCheckedChangeListener((v,cc)->{Prefs.sp(this).edit().putBoolean(key,cc).apply();
+   if(AppearanceTools.isAppearanceKey(key)){Prefs.invalidateColors();build();}});r.addView(sw);
   r.setOnClickListener(v->sw.setChecked(!sw.isChecked()));return r;
  }
  View miniSlider(String label,String key,int min,int max,String unit,int def,int[] col){
@@ -1684,7 +1719,7 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.18.5 (build 31), package com.sleekkeyboard.app\n"
+   +"Version: v0.18.6 (build 32), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"
@@ -1831,7 +1866,7 @@ public class MainActivity extends Activity{
    ac.addView(text(Prefs.ANIM_PALETTE_NAMES[i],12,col[4],true));
    ac.addView(paletteStrip(i,col));
   }
-  ac.addView(primary("open animation studio",col,v->openSetting("Theme","patch_key_anim")));
+  ac.addView(primary("open animation studio",col,v->openAnimStudio()));
   root.addView(ac);
   // safe mode + resets
   LinearLayout sc=card(col);
@@ -2112,7 +2147,7 @@ public class MainActivity extends Activity{
  }
  String appVersionName(){
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
-  catch(Throwable e){return "0.18.5";}
+  catch(Throwable e){return "0.18.6";}
  }
  int appVersionCode(){
   try{
