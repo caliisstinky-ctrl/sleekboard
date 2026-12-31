@@ -74,7 +74,7 @@ public class MainActivity extends Activity{
  {"Prediction & dictionary","Suggestions","suggestions","1","word guesses up top"},
  {"Autocorrect","Autocorrect","patch_autocorrect","1","teh→the on space. backspace right after = undo. never in passwords/emails/urls"},
  {"Prediction & dictionary","Learn My Words","patch_learn_words","1","type it twice, it learns it. stays on your phone"},
- {"Prediction & dictionary","Remember Emails","patch_learn_emails","1","frequent emails suggested in the top bar, tap to insert. normal text fields only, never passwords or email logins. manage below in your dictionary"},
+ {"Prediction & dictionary","Remember Emails","patch_learn_emails","1","frequent emails suggested in the top bar and in email/username login fields, tap to insert. never learned from password fields. manage below in your dictionary"},
  {"Autocorrect","Spell Shorthand Out","patch_expand","1","ur becomes your or you're by context. rn becomes right now, pls becomes please, and so on"},
  {"Prediction & dictionary","Typed Word in Top Bar","patch_typed_word","1","your typed word sits in the top bar. tap it to add it to your dictionary, hold it to remove it"},
  {"Advanced","Password Manager Inline Autofill","patch_autofill_inline","1","1password/bitwarden/google/proton chips above the keys. off = old menu. i never see your passwords"},
@@ -859,7 +859,14 @@ public class MainActivity extends Activity{
    LinearLayout fc=card(col);
    fc.addView(body(countOn()+" of "+SETTINGS.length+" settings on. no internet, no tracking, no promo junk — that part is not a toggle, it is just how sleekboard is built. google server stuff (ai writing, ocr, gif search) is not faked. category structure inspired by public gboard settings docs — original sleek code, nothing copied.",col));
    fc.addView(primary("turn everything on",col,v->{
-    SharedPreferences.Editor e=Prefs.sp(this).edit();for(String[] p:SETTINGS)e.putBoolean(p[2],true);e.apply();toast("all on, go crazy");build();}));
+    // Only default-on features: the old version also flipped
+    // incognito + always-incognito on, which silently killed word
+    // and email learning until it was found in Advanced.
+    SharedPreferences.Editor e=Prefs.sp(this).edit();
+    for(String[] p:SETTINGS)if(p[3].equals("1"))e.putBoolean(p[2],true);
+    e.putBoolean("patch_incognito",false);
+    e.putBoolean("patch_always_incognito",false);
+    e.apply();toast("all on, go crazy");build();}));
    root.addView(fc);
    return;
   }
@@ -1561,13 +1568,20 @@ public class MainActivity extends Activity{
  }
  void dictionaryCard(int[] col){
   LinearLayout dwc=card(col);dwc.addView(eyebrow("your dictionary",col));
-  dwc.addView(body("tap your typed word in the keyboard top bar to add it here. tap a word below to remove it.",col));
-  EditText dw=new EditText(this);dw.setHint("add a word…");dw.setHintTextColor(col[4]);
+  dwc.addView(body("tap your typed word in the keyboard top bar to add it here, or type a word or email below. tap a word below to remove it.",col));
+  EditText dw=new EditText(this);dw.setHint("add a word or email…");dw.setHintTextColor(col[4]);
   dw.setTextColor(col[3]);dw.setTextSize(15);dw.setSingleLine(true);
   dw.setBackground(glass(col[2],0x22FFFFFF,16));dw.setPadding(dp(14),dp(12),dp(14),dp(12));dwc.addView(dw);
   dwc.addView(primary("add to your dictionary",col,v->{
    String w=dw.getText().toString().trim().toLowerCase();
-   if(!w.matches("[a-z']+")){toast("letters only, one word");return;}
+   if(TypingTools.isEmail(w)){
+    java.util.List<TypingTools.EmailEntry> entries=TypingTools.learnEmail(
+     TypingTools.parseEmails(Prefs.sp(this).getString("savedEmails","")),
+     w,System.currentTimeMillis(),50);
+    Prefs.sp(this).edit().putString("savedEmails",
+     TypingTools.serializeEmails(entries)).apply();
+    toast("saved "+w);build();return;}
+   if(!w.matches("[a-z']+")){toast("one word, or a full email");return;}
    java.util.Map<String,Integer> mm=new java.util.HashMap<>();
    String raw=Prefs.sp(this).getString("userDict","");
    if(raw!=null&&!raw.isEmpty())for(String e:raw.split(",")){int i=e.lastIndexOf(':');
@@ -1623,8 +1637,8 @@ public class MainActivity extends Activity{
   java.util.Collections.sort(emails,(a,b)->Double.compare(
    TypingTools.emailScore(b,System.currentTimeMillis()),
    TypingTools.emailScore(a,System.currentTimeMillis())));
-  if(emails.isEmpty())em.addView(body("none yet. type an email in a normal text field and space after it — frequent ones get suggested in the top bar when you type their prefix or the @. never learned from password or email-login fields, never in incognito, on-device only.",col));
-  else em.addView(body("tap an email to delete it. suggested in the top bar when you type its prefix or the @. on-device only, never learned from password/email-login fields.",col));
+  if(emails.isEmpty())em.addView(body("none yet. type an email in a normal or email/username field and space, enter, or tap next after it — frequent ones get suggested in the top bar and on logins. never learned from password fields, never in incognito, on-device only.",col));
+  else em.addView(body("tap an email to delete it. suggested in the top bar and in email/username login fields. on-device only, never learned from password fields.",col));
   for(TypingTools.EmailEntry e:emails){
    final String addr=e.email;
    TextView row=text(addr+"   ·   used "+e.count+"x   ·   tap to delete",14,col[3],false);
@@ -1672,7 +1686,20 @@ public class MainActivity extends Activity{
    try{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
    String txt=cm.getPrimaryClip().getItemAt(0).coerceToText(this).toString().trim();
    if(!txt.matches("[a-z':,0-9 ]*")){toast("that does not look like a sleekboard dictionary");return;}
-   Prefs.sp(this).edit().putString("userDict",txt).apply();toast("dictionary imported");build();
+   // Merge, never blind-overwrite: importing used to wipe every
+   // word learned since the export. Keep the higher count.
+   java.util.Map<String,Integer> merged=new java.util.HashMap<>();
+   for(String src:new String[]{Prefs.sp(this).getString("userDict",""),txt})
+    for(String part:src.split(",")){
+     String[] f=part.trim().split(":");
+     if(f.length<2||!TypingTools.isWordChars(f[0]))continue;
+     try{int n=Math.max(1,Math.min(99,Integer.parseInt(f[1].trim())));
+      Integer old=merged.get(f[0]);if(old==null||n>old)merged.put(f[0],n);}
+     catch(Exception ignored){}}
+   StringBuilder sb=new StringBuilder();
+   for(Map.Entry<String,Integer> e:merged.entrySet()){if(sb.length()>0)sb.append(',');sb.append(e.getKey()).append(':').append(e.getValue());}
+   Prefs.sp(this).edit().putString("userDict",sb.toString()).apply();
+   toast("dictionary imported, "+merged.size()+" words kept");build();
    }catch(Exception e){toast("import broke: "+e.getMessage());}}));
  }
  void snippetsCard(int[] col){
@@ -1704,7 +1731,7 @@ public class MainActivity extends Activity{
    cm.setPrimaryClip(ClipData.newPlainText("sleekboard bug report",report));toast("copied, send it over");}));
   root.addView(dc);
   root.addView(rowButton("⌫","forget my words","autocorrect unlearns your words and pairs",col,
-   v->{Prefs.sp(this).edit().remove("userDict").remove("bigrams").remove("savedEmails").apply();toast("forgot words, pairs and saved emails");build();}));
+   v->{Prefs.sp(this).edit().remove("userDict").remove("bigrams").remove("savedEmails").remove("learnedAt").remove("blockedWords").apply();toast("forgot words, pairs and saved emails");build();}));
   root.addView(rowButton("↺","reset everything","theme, settings, sliders, all back to stock",col,
    v->{RootWatcherService.stop(this);Prefs.sp(this).edit().clear().apply();patchQuery="";themeQuery="";expandedPatch="";openDropdown="";scrollByTab.clear();pendingThemes.clear();pendingDict.clear();rootMessage="";toast("reset done");build();}));
  }
@@ -1959,6 +1986,7 @@ public class MainActivity extends Activity{
  // =====================================================================
  static final String[] DEV_SENSITIVE_KEYS={
   "clipHistory","clipPinned","clipTimes","userDict","bigrams","snippets",
+  "savedEmails","learnedAt","blockedWords","noSuggestApps",
   "rootThemeScanCache","rootStatusText","devErrorLog","customThemes"};
  boolean devSensitiveKey(String k){
   for(String x:DEV_SENSITIVE_KEYS)if(x.equals(k))return true;

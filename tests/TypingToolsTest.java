@@ -178,6 +178,13 @@ public class TypingToolsTest{
    "email serialize roundtrip");
   ok("cali@ex".equals(TypingTools.emailFragment("write cali@ex")),
    "email fragment");
+  // login field, nothing typed: top saved addresses offered
+  ok(TypingTools.rankEmails("",emails,now2,3).size()==2,
+   "empty fragment offers saved emails");
+  ok(TypingTools.rankEmails("c",emails,now2,3).isEmpty(),
+   "one letter too little for email rank");
+  ok("ca".equals(TypingTools.emailFragment("ca")),
+   "email prefix fragment before @");
   System.out.println("TypingToolsTest "+(n-f)+"/"+n);
   if(f>0)System.exit(1);
  }

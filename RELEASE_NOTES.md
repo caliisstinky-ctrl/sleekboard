@@ -1,3 +1,48 @@
+# SleekBoard v0.19.2 — release notes
+
+Autofill + storage fix release. Cali report: "autofill when on
+logins etc doesnt show anything, storage for words and emails
+seems broke." Both were real, several stacked causes:
+
+- Inline autofill chips never arrived: the AndroidX inline-UI
+  style bundle wrote the supported-version list under the wrong
+  key ("...VersionUtils.KEY_SUPPORTED_VERSIONS" instead of
+  "androidx.autofill.inline.ui.version:key") and shipped an empty
+  v1 style bundle missing style_v1=true. Every password manager
+  saw "no supported version" and sent zero chips. Fixed encoding
+  (verified against AndroidX Autofill 1.1.0 bytecode), dark chip
+  style from the active theme, taller 52dp chip row/specs.
+- Chips that arrived before the input view existed were dropped;
+  now stashed and replayed. Fresh chips (<1.5s, same app) survive
+  the field-change clear that used to wipe them.
+- Email/username login fields were lumped in with password
+  fields: saved emails were never learned or suggested exactly
+  where they are needed. Field classification is now split —
+  password/OTP/card fields learn and suggest nothing, ever;
+  email/username fields show saved addresses (top ones even
+  before typing) and learn a complete typed address. Picking a
+  saved email in a login field no longer appends a trailing
+  space.
+- Email prefix tracking only started at "@", so saved emails
+  were never suggested by prefix. Fragment now tracks from the
+  first letter; suggestions start at 2 chars.
+- Words/emails were only learned on space. Enter, tapping
+  Next/Login/another field, picking a suggestion, and glide
+  typing now learn too; pending learning flushes on hide,
+  finish, and destroy.
+- Remember Emails no longer secretly requires Learn My Words.
+- "Turn everything on" also flipped incognito + always-incognito
+  on, silently killing all learning. It now enables default-on
+  features only and forces incognito off. If storage still looks
+  dead after updating, check Advanced > incognito once.
+- Dictionary box accepts a full email (saves to saved emails);
+  dictionary import merges instead of wiping; forget-my-words
+  also clears learned-at/blocked; dev inspector treats
+  savedEmails/learnedAt/blockedWords as sensitive.
+- Installs over v0.19.1, same signer, settings/dictionary/emails
+  kept, no INTERNET permission. Full test suite + static audits
+  pass. Not device-tested: Cali verdict on login chips + storage.
+
 # SleekBoard v0.19.1 — release notes
 
 - RGB smooth fade (new toggle, on by default): backlight colors

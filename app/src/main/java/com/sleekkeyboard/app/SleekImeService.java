@@ -96,7 +96,13 @@ public class SleekImeService extends InputMethodService {
             || k.equals("noSuggestApps"));
     }
     boolean cachedSensitive = false;
+    boolean cachedPasswordField = false;
+    boolean cachedEmailField = false;
     boolean cachedNoLearning = false;
+    // Inline autofill response that arrived before the input view
+    // existed; replayed from onCreateInputView instead of dropped.
+    InlineSuggestionsResponse pendingInline = null;
+    long inlineShownAt = 0;
     Vibrator cachedVibrator = null;
     android.media.AudioManager cachedAudio = null;
     // Learning/bigram/email writes are deferred off the space-commit
@@ -189,6 +195,7 @@ public class SleekImeService extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        flushLearn(); flushMechPoints();
         try { if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
         try { if (recognizer != null) recognizer.destroy(); } catch (Exception ignored) {}
         try { if (prefListener != null)
@@ -210,7 +217,7 @@ public class SleekImeService extends InputMethodService {
         inlineScroll.addView(inlineRow);
         inlineScroll.setVisibility(View.GONE);
         rootView.addView(inlineScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dpPx(52)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dpPx(56)));
         rootView.addView(view, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Single inset layer: the IME window extends behind the
@@ -225,6 +232,11 @@ public class SleekImeService extends InputMethodService {
         rootView.post(() -> {
             try { rootView.requestApplyInsets(); } catch (Throwable ignored) {}
         });
+        if (pendingInline != null) {
+            InlineSuggestionsResponse pending = pendingInline;
+            pendingInline = null;
+            onInlineSuggestionsResponse(pending);
+        }
         return rootView;
     }
     int dpPx(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -373,7 +385,15 @@ public class SleekImeService extends InputMethodService {
     }
     @Override public void onFinishInputView(boolean finishingInput) {
         if (view != null) view.cancelTransientState();
-        if (finishingInput) { clearInline(); lastEditorKey = ""; }
+        if (finishingInput) {
+            // Tapping Next / Login / another field used to throw away
+            // the word or email just typed: it was only learned on
+            // space, so storage looked broken. Learn it now, while
+            // the old field classification still applies.
+            learnPendingField();
+            flushLearn();
+            clearInline(); lastEditorKey = "";
+        }
         super.onFinishInputView(finishingInput);
     }
     @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd,
@@ -398,13 +418,23 @@ public class SleekImeService extends InputMethodService {
         lastCorrected = null; lastOriginal = null; suppressWord = null;
         sentenceStart = true;
         cachedSensitive = computeSensitive(info);
+        cachedPasswordField = computePasswordField(info);
+        cachedEmailField = computeEmailField(info);
         cachedNoLearning = info != null
             && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         fieldVersion++;
         // Keep autofill chips when the same field restarts (rotation/refocus);
         // the platform does not always resend them. Clear on a field change.
         String editorKey = info == null ? "" : (info.packageName + ":" + info.fieldId + ":" + info.inputType);
-        if (!editorKey.equals(lastEditorKey)) clearInline();
+        // A response for the new field can land just before this
+        // callback; clearing then would wipe fresh chips and the
+        // platform will not resend them. Keep chips younger than
+        // 1.5s in the same app, clear genuinely stale ones.
+        boolean sameApp = lastEditorKey.startsWith(
+                (info == null || info.packageName == null ? "" : info.packageName) + ":");
+        if (!editorKey.equals(lastEditorKey)
+                && !(sameApp && System.currentTimeMillis() - inlineShownAt < 1500))
+            clearInline();
         lastEditorKey = editorKey;
         shift = false;
         syncFromField();
@@ -464,15 +494,45 @@ public class SleekImeService extends InputMethodService {
     boolean autofillInlineOn() {
         return Build.VERSION.SDK_INT >= 30 && flag("patch_autofill_inline", true);
     }
+    // AndroidX inline-UI v1, encoded by hand so no AndroidX
+    // dependency is needed. The exact keys matter: providers call
+    // UiVersions.getVersions(style), which reads the version list
+    // from "androidx.autofill.inline.ui.version:key" -- NOT the
+    // VersionUtils constant name this used to write, which made
+    // every password manager see "no supported version" and send
+    // zero chips on logins. BundledStyle.isValid() also requires
+    // style_v1=true inside the v1 bundle; an empty bundle is
+    // invalid even with the version list fixed.
+    static final String INLINE_V1 = "androidx.autofill.inline.ui.version:v1";
+    static final String INLINE_VERSIONS_KEY =
+            "androidx.autofill.inline.ui.version:key";
     Bundle inlineStyles() {
-        // AndroidX inline-UI v1 style bundle (default style), encoded by hand
-        // so no AndroidX dependency is needed. Extra keys are ignored.
+        int[] col = Prefs.colors(this);
+        Bundle chip = new Bundle();
+        chip.putInt("background_color", col[1] == 0 ? 0xFF17111F : col[1]);
+        chip.putIntArray("padding",
+                new int[]{dpPx(12), dpPx(6), dpPx(12), dpPx(6)});
+        chip.putIntArray("layout_margin",
+                new int[]{dpPx(3), dpPx(2), dpPx(3), dpPx(2)});
+        Bundle title = new Bundle();
+        title.putInt("text_color", col[3] == 0 ? 0xFFFFFFFF : col[3]);
+        title.putFloat("text_size", 14f);
+        title.putInt("text_size_unit", 2); // COMPLEX_UNIT_SP
+        Bundle subtitle = new Bundle();
+        subtitle.putInt("text_color", col[4] == 0 ? 0xFFB8AEC9 : col[4]);
+        subtitle.putFloat("text_size", 12f);
+        subtitle.putInt("text_size_unit", 2);
+        Bundle v1 = new Bundle();
+        v1.putBoolean("style_v1", true);
+        v1.putBundle("chip_style", chip);
+        v1.putBundle("title_style", title);
+        v1.putBundle("subtitle_style", subtitle);
+        v1.putBundle("single_icon_chip_style", chip);
         Bundle styles = new Bundle();
-        String v1 = "androidx.autofill.inline.ui.version:v1";
-        styles.putBundle(v1, new Bundle());
+        styles.putBundle(INLINE_V1, v1);
         ArrayList<String> versions = new ArrayList<>();
-        versions.add(v1);
-        styles.putStringArrayList("androidx.autofill.inline.VersionUtils.KEY_SUPPORTED_VERSIONS", versions);
+        versions.add(INLINE_V1);
+        styles.putStringArrayList(INLINE_VERSIONS_KEY, versions);
         return styles;
     }
     @Override public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(Bundle uiExtras) {
@@ -483,20 +543,20 @@ public class SleekImeService extends InputMethodService {
             // autofill menu instead of a request no provider can fill.
             if (uiExtras != null) {
                 java.util.ArrayList<String> supported = uiExtras.getStringArrayList(
-                        "androidx.autofill.inline.VersionUtils.KEY_SUPPORTED_VERSIONS");
+                        INLINE_VERSIONS_KEY);
                 if (supported != null && !supported.isEmpty()
-                        && !supported.contains("androidx.autofill.inline.ui.version:v1"))
+                        && !supported.contains(INLINE_V1))
                     return null;
             }
             List<InlinePresentationSpec> specs = new ArrayList<>();
             for (int i = 0; i < 5; i++) {
                 specs.add(new InlinePresentationSpec.Builder(
-                        new Size(dpPx(i == 0 ? 48 : 64), dpPx(36)),
-                        new Size(dpPx(280), dpPx(44)))
+                        new Size(dpPx(i == 0 ? 48 : 72), dpPx(44)),
+                        new Size(dpPx(320), dpPx(52)))
                         .setStyle(inlineStyles()).build());
             }
             InlinePresentationSpec tooltip = new InlinePresentationSpec.Builder(
-                    new Size(dpPx(64), dpPx(36)), new Size(dpPx(280), dpPx(44)))
+                    new Size(dpPx(72), dpPx(44)), new Size(dpPx(320), dpPx(52)))
                     .setStyle(inlineStyles()).build();
             return new InlineSuggestionsRequest.Builder(specs)
                     .setMaxSuggestionCount(5)
@@ -515,8 +575,12 @@ public class SleekImeService extends InputMethodService {
                 boolean pb = b.getInfo() != null && b.getInfo().isPinned();
                 return pa == pb ? 0 : (pa ? -1 : 1);
             });
-            if (inlineRow == null || inlineScroll == null) return false;
+            if (inlineRow == null || inlineScroll == null) {
+                pendingInline = response;
+                return true;
+            }
             final int gen = ++inlineGen;
+            inlineShownAt = System.currentTimeMillis();
             inlineRow.removeAllViews();
             inlineScroll.setVisibility(View.VISIBLE);
             final int[] pending = {0};
@@ -530,12 +594,12 @@ public class SleekImeService extends InputMethodService {
                 // the pinned action away from the front.
                 final LinearLayout slot = new LinearLayout(this);
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(44));
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(52));
                 slp.setMargins(dpPx(3), 0, dpPx(3), 0);
                 slot.setLayoutParams(slp);
                 inlineRow.addView(slot);
                 pending[0]++;
-                sug.inflate(this, new Size(dpPx(280), dpPx(44)), getMainExecutor(),
+                sug.inflate(this, new Size(dpPx(320), dpPx(52)), getMainExecutor(),
                         content -> {
                             if (gen != inlineGen || inlineRow == null) return;
                             pending[0]--;
@@ -547,7 +611,7 @@ public class SleekImeService extends InputMethodService {
                                 // keyboard window and look blank/invisible.
                                 try { content.setZOrderedOnTop(true); } catch (Exception ignored) {}
                                 content.setLayoutParams(new LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(44)));
+                                        ViewGroup.LayoutParams.WRAP_CONTENT, dpPx(52)));
                                 slot.addView(content);
                                 shown[0]++;
                             }
@@ -560,6 +624,8 @@ public class SleekImeService extends InputMethodService {
     void clearInline() {
         inlineGen++;
         devInlineChips = 0;
+        pendingInline = null;
+        inlineShownAt = 0;
         try {
             if (inlineRow != null) inlineRow.removeAllViews();
             if (inlineScroll != null) inlineScroll.setVisibility(View.GONE);
@@ -602,6 +668,43 @@ public class SleekImeService extends InputMethodService {
 
     boolean learningBlocked() {
         return sensitiveField() || incognito() || cachedNoLearning;
+    }
+    // Password / OTP / card fields: nothing learned, nothing
+    // suggested, ever. Email / username fields are sensitive for
+    // autocorrect and word learning, but they are exactly where
+    // saved-email suggestions and email learning belong -- lumping
+    // them in with passwords made email storage look broken.
+    boolean passwordField() { return cachedPasswordField; }
+    boolean emailField() { return cachedEmailField && !cachedPasswordField; }
+    boolean computePasswordField(EditorInfo ei) {
+        try {
+            if (ei == null) return false;
+            int var = ei.inputType & InputType.TYPE_MASK_VARIATION;
+            if (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                    || var == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+                return true;
+            String hint = ((ei.hintText != null ? ei.hintText.toString() : "") + " "
+                    + (ei.fieldName != null ? ei.fieldName : "")).toLowerCase();
+            return hint.contains("password") || hint.contains("one-time")
+                    || hint.contains("otp") || hint.contains("verification code")
+                    || hint.contains("credit card") || hint.contains("card number")
+                    || hint.contains("cvv") || hint.contains("pin code");
+        } catch (Exception e) { return false; }
+    }
+    boolean computeEmailField(EditorInfo ei) {
+        try {
+            if (ei == null) return false;
+            int var = ei.inputType & InputType.TYPE_MASK_VARIATION;
+            if (var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+                return true;
+            String hint = ((ei.hintText != null ? ei.hintText.toString() : "") + " "
+                    + (ei.fieldName != null ? ei.fieldName : "")).toLowerCase();
+            return hint.contains("email") || hint.contains("e-mail")
+                    || hint.contains("username") || hint.contains("user name");
+        } catch (Exception e) { return false; }
     }
 
     // ---------- clipboard history (local only, capped) ----------
@@ -816,13 +919,26 @@ public class SleekImeService extends InputMethodService {
     String emailFragLocal = "";
     void trackEmailFrag(String s) {
         if (s == null) return;
-        if (s.equals("@")) { emailFragLocal = currentWord + "@"; return; }
-        if (emailFragLocal.contains("@") && s.length() == 1) {
+        // Track from the first letter, not from "@": the old version
+        // only started at "@", so the fragment was empty for the
+        // whole local part and saved emails were never suggested
+        // by prefix -- the main way anyone would use them.
+        if (s.length() == 1) {
             char c = s.charAt(0);
-            if (Character.isLetterOrDigit(c) || c == '.' || c == '-'
-                    || c == '_' || c == '+') { emailFragLocal += s; return; }
+            if (Character.isLetterOrDigit(c) || "._%+-@".indexOf(c) >= 0) {
+                if (c == '@' && emailFragLocal.contains("@")) emailFragLocal = "";
+                else emailFragLocal += s;
+                if (emailFragLocal.length() > 96)
+                    emailFragLocal = emailFragLocal.substring(
+                            emailFragLocal.length() - 96);
+                return;
+            }
+            emailFragLocal = "";
+            return;
         }
-        if (s.equals(" ") || s.equals("\n")) emailFragLocal = "";
+        // Multi-char commit (paste/voice/snippet): keep a trailing
+        // fragment if the text ends inside an address, else reset.
+        emailFragLocal = TypingTools.emailFragment(s);
     }
 
     void commit(String s) {
@@ -932,6 +1048,9 @@ public class SleekImeService extends InputMethodService {
         CharSequence sel = c.getSelectedText(0);
         if (sel != null && sel.length() > 0) { c.commitText("", 1); syncFromField(); return; }
         c.deleteSurroundingText(n, 0);
+        if (n < emailFragLocal.length())
+            emailFragLocal = emailFragLocal.substring(0, emailFragLocal.length() - n);
+        else emailFragLocal = "";
         if (n < currentWord.length()) currentWord = currentWord.substring(0, currentWord.length() - n);
         else currentWord = "";
     }
@@ -949,8 +1068,8 @@ public class SleekImeService extends InputMethodService {
     }
     void enter() {
         InputConnection c = ic(); if (c == null) return;
-        String frag = emailFragmentFromFieldIpc();
-        if (TypingTools.isEmail(frag)) learnEmail(frag);
+        learnPendingField();
+        flushLearn();
         EditorInfo ei = getCurrentInputEditorInfo();
         int action = ei != null ? (ei.imeOptions & EditorInfo.IME_MASK_ACTION) : EditorInfo.IME_ACTION_NONE;
         boolean noEnter = ei != null && (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
@@ -1076,8 +1195,8 @@ public class SleekImeService extends InputMethodService {
         return n!=null&&suspectFix(w,n)!=null;
     }
     // ---- saved emails: frequent addresses, on-device only ----
-    // Learned only in normal text fields: never password/email-login
-    // sensitive fields, never incognito, never when learning is off.
+    // Learned in normal and email/username fields: never password,
+    // OTP or card fields, never incognito, never when learning is off.
     // Stored in the same prefs file as the dictionary, so installs-
     // over keeps them; manage/delete in settings > dictionary.
     String emailFragmentFromField() {
@@ -1098,8 +1217,28 @@ public class SleekImeService extends InputMethodService {
         } catch (Exception e) { return emailFragLocal; }
     }
     boolean emailLearningOn() {
+        // Remember Emails is its own toggle (it used to also require
+        // Learn My Words, so turning words off silently killed
+        // email storage). Email/username fields learn; password,
+        // OTP and card fields never do.
         return flag("patch_learn_emails", true)
-            && flag("patch_learn_words", true) && !learningBlocked();
+            && !passwordField() && !incognito() && !cachedNoLearning;
+    }
+    // Learn whatever complete word/email is sitting in the field
+    // right now. Called on enter, field finish, and suggestion
+    // picks -- the paths that used to discard it unlearned.
+    void learnPendingField() {
+        try {
+            String local = emailFragLocal;
+            String frag = emailFragmentFromFieldIpc();
+            if (!TypingTools.isEmail(frag) && TypingTools.isEmail(local))
+                frag = local;
+            if (TypingTools.isEmail(frag)) { learnEmail(frag); return; }
+            if (!currentWord.isEmpty() && !emailFragLocal.contains("@")) {
+                final String w = currentWord, pb = prevWord;
+                deferLearn(() -> { learnWord(w); recordBigram(pb, w); });
+            }
+        } catch (Exception ignored) {}
     }
     void learnEmail(String email) {
         if (!emailLearningOn() || !TypingTools.isEmail(email)) return;
@@ -1107,8 +1246,9 @@ public class SleekImeService extends InputMethodService {
             TypingTools.parseEmails(Prefs.sp(this).getString("savedEmails", ""));
         entries = TypingTools.learnEmail(entries, email,
             System.currentTimeMillis(), 50);
-        Prefs.sp(this).edit().putString("savedEmails",
-            TypingTools.serializeEmails(entries)).apply();
+        String raw = TypingTools.serializeEmails(entries);
+        emailsCache = entries; emailsRawCache = raw;
+        Prefs.sp(this).edit().putString("savedEmails", raw).apply();
     }
     void learnEmailsIn(String text) {
         if (!emailLearningOn() || text == null || !text.contains("@")) return;
@@ -1125,7 +1265,7 @@ public class SleekImeService extends InputMethodService {
         return emailsCache;
     }
     java.util.List<String> emailSuggestions(String fragment) {
-        if (!flag("patch_learn_emails", true) || sensitiveField() || incognito())
+        if (!flag("patch_learn_emails", true) || passwordField() || incognito())
             return new ArrayList<>();
         return TypingTools.rankEmails(fragment, savedEmailEntries(),
             System.currentTimeMillis(), suggCount());
@@ -1266,7 +1406,7 @@ public class SleekImeService extends InputMethodService {
     // never autocorrected or expanded away again.
     void addToDictionary(String w) {
         String lw = w.toLowerCase();
-        if (!TypingTools.isWordChars(lw) || incognito() || sensitiveField()) return;
+        if (!TypingTools.isWordChars(lw) || incognito() || passwordField()) return;
         java.util.Map<String,Integer> m = userDict();
         m.put(lw, 99);
         saveUserDict(m);
@@ -1734,6 +1874,19 @@ public class SleekImeService extends InputMethodService {
     }
     List<String> computeSuggestions() {
         List<String> out = new ArrayList<>();
+        if (passwordField()) { out.add("\uD83D\uDD11 autofill ready"); return out; }
+        if (emailField()) {
+            // Login email/username box: saved addresses first (top
+            // ones even before typing), autofill hint only if none.
+            if (!incognito()) {
+                java.util.List<String> emails =
+                        emailSuggestions(emailFragmentFromField());
+                if (!emails.isEmpty())
+                    return TypingTools.dedupe(emails, suggCount());
+            }
+            out.add("\uD83D\uDD11 autofill ready");
+            return out;
+        }
         if (sensitiveField()) { out.add("\uD83D\uDD11 autofill ready"); return out; }
         if (incognito()) { out.add("\uD83D\uDD76 Incognito"); return out; }
         if (flag("patch_grammar", true) && !prevWord.isEmpty() && prevWord.equals(currentWord)
@@ -1821,9 +1974,9 @@ public class SleekImeService extends InputMethodService {
             if (out.size() >= suggCount()) break;
             if (!cand.equals(fix) && !out.contains(cand)) out.add(cand);
         }
-        // Typing an email's prefix (3+ letters) puts the saved
+        // Typing an email's prefix (2+ letters) puts the saved
         // address first, normal suggestions fill the rest.
-        if (!suggOff && emailFrag.length() >= 3) {
+        if (!suggOff && emailFrag.length() >= 2) {
             java.util.List<String> merged = new ArrayList<>();
             merged.addAll(emailSuggestions(emailFrag));
             merged.addAll(out);
@@ -1896,7 +2049,10 @@ public class SleekImeService extends InputMethodService {
                 else if (currentWord.length() > 0)
                     c.deleteSurroundingText(currentWord.length(), 0);
             } catch (Exception ignored) {}
-            c.commitText(w + " ", 1);
+            // No trailing space in a login field: it breaks the
+            // address and some forms reject it outright.
+            c.commitText(emailField() ? w : w + " ", 1);
+            emailFragLocal = w;
             learnEmail(w);
             currentWord = ""; currentWordTyped = ""; wordEdits = 0;
             sentenceStart = false;
@@ -1936,6 +2092,10 @@ public class SleekImeService extends InputMethodService {
         if (caps || (typedAllCaps && flag("patch_keep_caps", true))) out = w.toUpperCase();
         c.commitText(out + " ", 1);
         String[] pw = out.toLowerCase().split(" ");
+        // Picking a completion/correction is using the word: learn
+        // it, or dictionary words picked from the strip never stick.
+        final String picked = pw[pw.length - 1];
+        deferLearn(() -> learnWord(picked));
         recordBigram(prevBefore, pw[0]);
         if (pw.length > 1) recordBigram(pw[0], pw[1]);
         prevWord = pw[pw.length - 1];
@@ -4496,6 +4656,7 @@ public class SleekImeService extends InputMethodService {
                             if (c != null) c.commitText(out + " ", 1);
                             currentWord = "";
                             if (shift && !caps) shift = false;
+                            deferLearn(() -> learnWord(w));
                             recordBigram(prevWord, w);
                             prevWord = w; sentenceStart = false; toast("glide: " + w);
                         } else {

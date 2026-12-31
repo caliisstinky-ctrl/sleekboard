@@ -263,7 +263,7 @@ grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
 grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
 grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
 grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
-grep -q 'version-name 0.19.1' scripts/build-manual.sh || fail15 "version not bumped"
+grep -q 'version-name 0.19.2' scripts/build-manual.sh || fail15 "version not bumped"
 echo "ok - static audit: v0.18.9 deep perf pass"
 
 # --- v0.19.0 static audit: mechanical redo ---
@@ -287,3 +287,17 @@ grep -q 'rgbFadeAlive' "$IME" || fail17 "fade-out ticker missing"
 grep -q 'PRESET_NAMES' app/src/main/java/com/sleekkeyboard/app/MechTools.java || fail17 "presets missing"
 grep -q 'one-tap presets' "$MAIN" || fail17 "preset UI missing"
 echo "ok - static audit: v0.19.1 rgb smooth fade + presets"
+
+# --- v0.19.2 static audit: autofill + word/email storage ---
+fail18(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'androidx.autofill.inline.ui.version:key' "$IME" || fail18 "inline versions key wrong"
+grep -q 'VersionUtils.KEY_SUPPORTED_VERSIONS' "$IME" && fail18 "old wrong inline key remains"
+grep -q 'putBoolean("style_v1", true)' "$IME" || fail18 "style_v1 flag missing"
+grep -q 'pendingInline' "$IME" || fail18 "pending inline replay missing"
+grep -q 'computePasswordField' "$IME" || fail18 "password field split missing"
+grep -q 'computeEmailField' "$IME" || fail18 "email field split missing"
+grep -q 'learnPendingField' "$IME" || fail18 "learn on enter/finish missing"
+grep -q 'empty fragment offers saved emails' tests/TypingToolsTest.java || fail18 "login email tests missing"
+grep -q 'patch_incognito",false' "$MAIN" || fail18 "all-on incognito trap not fixed"
+grep -q '"savedEmails","learnedAt","blockedWords"' "$MAIN" || fail18 "dev sensitive keys incomplete"
+echo "ok - static audit: v0.19.2 autofill + storage"

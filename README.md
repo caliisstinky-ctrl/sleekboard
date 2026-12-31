@@ -1,9 +1,24 @@
-# sleekboard v0.19.1
+# sleekboard v0.19.2
 yeah it's a keyboard. gboard vibes, my code tho. mechanical redo: 3d caps that sink, side walls, matte grain,
 rgb backlight, synthesized switch sounds. pink tiny accent.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.19.2 — autofill + storage fix:
+- inline autofill chips fixed: style bundle had the wrong
+  androidX version key + empty v1 style, so password managers
+  sent zero chips on logins. correct encoding, themed dark
+  chips, replay if chips land before the keyboard view exists.
+- saved emails now work in email/username login fields (top
+  ones show before you type), prefix tracking from letter one,
+  no trailing space after a picked email on logins. password
+  fields still learn/suggest nothing, ever.
+- words/emails learn on enter, next-field, suggestion pick and
+  glide too, not just space. remember-emails is its own toggle.
+- "turn everything on" no longer flips incognito on and kills
+  learning. dictionary box takes emails, import merges.
+- installs over v0.19.1, same signer, settings kept, no internet.
 
 new in v0.19.1 — rgb smooth fade + presets:
 - rgb smooth fade toggle (on default): per-key temporal fade +

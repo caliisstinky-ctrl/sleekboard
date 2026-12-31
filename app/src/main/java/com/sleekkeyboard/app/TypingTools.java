@@ -718,13 +718,16 @@ public final class TypingTools {
   List<String> out=new ArrayList<>();
   if(fragment==null||entries==null)return out;
   String frag=fragment.trim().toLowerCase(Locale.US);
-  if(frag.length()<2&&!frag.contains("@"))return out;
+  // Empty fragment = login field with nothing typed yet: offer the
+  // most-used saved addresses. One stray letter is too little.
+  if(frag.length()==1)return out;
   List<Object[]> scored=new ArrayList<>();
   for(EmailEntry e:entries){
    if(e.email.equals(frag))continue;
    String local=e.email.substring(0,e.email.indexOf('@'));
    double tier;
-   if(e.email.startsWith(frag))tier=0;
+   if(frag.isEmpty())tier=0.5;
+   else if(e.email.startsWith(frag))tier=0;
    else if(local.startsWith(frag))tier=0.2;
    else if(frag.contains("@")
      &&e.email.startsWith(frag.substring(0,frag.indexOf('@')+1))
