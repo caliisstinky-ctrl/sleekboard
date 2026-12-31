@@ -224,7 +224,7 @@ Abnormalities found by code audit and fixed:
   All off by default; overlays/stats add no typing cost while off.
 
 ## v0.15.3 navigation-mode / bottom-edge audit (Dec 23, 2026)
-Problem: Cali uses gesture navigation on a Pixel 6 and there was
+Problem: Cali uses gesture navigation on his Pixel 6 and there was
 empty space below SleekBoard. The IME never read WindowInsets and
 never extended behind the navigation area, so the system placed the
 input view above the gesture bar and the strip below the panel was

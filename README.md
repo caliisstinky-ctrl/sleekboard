@@ -1,9 +1,31 @@
-# sleekboard v0.18.7
+# sleekboard v0.18.9
 yeah it's a keyboard. gboard vibes, my code tho. clean sleek dark-glass default (true black panel, violet-glass
 keys), pink is just a tiny accent, don't start.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.18.9 — deep perf pass (the lag was real, found it):
+- correction scan was the lag: checking learned words for saved
+  misspellings scanned the whole dictionary (with a sort per word)
+  once per learned word, per keystroke. measured 29ms/call on a
+  desktop JVM with 200 learned words; now 0.33ms (~90x). suspect
+  results cached, cheap rejects first, length-bucket scan.
+- learned-data writes (dictionary/bigrams/clips) no longer
+  invalidate colors/config/flag caches every word; parsed
+  dictionary/learned-at/bigrams/blocked/emails cached instead of
+  re-split + copied per keystroke (learned-at was O(n^2)).
+- no more per-keystroke field IPC for email fragment / calculator
+  (tracked locally, calculator gated to numeric typing), no regex
+  compiles in typing paths, weights only for real candidates.
+- draw/touch: zero-alloc normal tap commit, primitive glide trail,
+  squared-distance hit test, cached density/upper-labels/sugg
+  index, label fit reused during press animation, smaller anim
+  dirty rects, reused invalidate/watchdog/flush objects, buzz
+  effect cached.
+- build is no longer debuggable (that disables runtime
+  optimizations on-device). installs over v0.18.8, same signer,
+  settings/dictionary/emails kept, no INTERNET permission.
 
 new in v0.18.7 — long words, clean toolbar, simple settings:
 

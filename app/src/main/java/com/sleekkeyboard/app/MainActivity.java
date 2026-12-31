@@ -372,7 +372,7 @@ public class MainActivity extends Activity{
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.18.7 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.18.9 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -398,7 +398,7 @@ public class MainActivity extends Activity{
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.18.7  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.18.9  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -493,7 +493,7 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.18.7",col));nc.addView(h2("long words fixed, clean toolbar, simple settings",col));
+  nc.addView(eyebrow("new in v0.18.9",col));nc.addView(h2("deep perf pass, actually snappy now",col));
   nc.addView(body("\u2022 monet actually works: reads your wallpaper colors first (some roms hand back a stock palette), stronger tint, live swatches in its options, toggling it repaints instantly.\n\u2022 default Sleek theme redone clean: true black panel, violet-glass keys you can actually see, flat gboard-style, no key shadows.\n\u2022 open animation studio buttons now scroll straight to the studio.\n\u2022 less lag: flag reads cached, demo stops drawing off-screen. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
@@ -1759,7 +1759,7 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.18.7 (build 33), package com.sleekkeyboard.app\n"
+   +"Version: v0.18.9 (build 35), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"

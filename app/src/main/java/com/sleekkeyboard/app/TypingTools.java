@@ -75,16 +75,32 @@ public final class TypingTools {
   return c<128?POS[c]:-1;
  }
  public static boolean adjacent(char a,char b){return keyDistance(a,b)<=1.45;}
+ public static boolean isWordChars(String w){
+  if(w==null||w.isEmpty())return false;
+  for(int i=0;i<w.length();i++){char c=w.charAt(i);
+   if(!((c>='a'&&c<='z')||c=='\''))return false;}
+  return true;
+ }
  public static double weightedDist(String a,String b){
   return weightedDistCapped(a,b,Double.MAX_VALUE);
  }
+ // Reused DP rows: weightedDistCapped runs hundreds of times per
+ // keystroke; allocating 3 double[] per candidate was GC churn.
+ private static final ThreadLocal<double[][]> DIST_ROWS=
+  ThreadLocal.withInitial(()->new double[3][64]);
  /** Weighted edit distance with early exit past cap: three rolling
   *  rows instead of a full matrix, so scanning the whole dictionary
   *  per keystroke stays allocation-light. Returns >cap when capped. */
  public static double weightedDistCapped(String a,String b,double cap){
-  int la=a.length(),lb=b.length();
+  return weightedDistCapped(a,b,b.length(),cap);
+ }
+ /** Distance to b[0..blen) without substring allocation. */
+ public static double weightedDistCapped(String a,String b,int blen,double cap){
+  int la=a.length(),lb=blen;
   if(Math.abs(la-lb)>cap)return cap+1;
-  double[] prev2=null,prev=new double[lb+1],cur=new double[lb+1];
+  double[][] rows=DIST_ROWS.get();
+  if(rows[0].length<lb+1){rows[0]=new double[lb+16];rows[1]=new double[lb+16];rows[2]=new double[lb+16];}
+  double[] prev2=rows[2],prev=rows[0],cur=rows[1];
   for(int j=0;j<=lb;j++)prev[j]=j;
   for(int i=1;i<=la;i++){
    cur[0]=i;double rowMin=cur[0];
@@ -92,12 +108,12 @@ public final class TypingTools {
     char ca=a.charAt(i-1),cb=b.charAt(j-1);
     double sub=ca==cb?0:Math.min(1.0,0.28+keyDistance(ca,cb)*0.28);
     cur[j]=Math.min(Math.min(prev[j]+1,cur[j-1]+1),prev[j-1]+sub);
-    if(i>1&&j>1&&prev2!=null&&ca==b.charAt(j-2)&&a.charAt(i-2)==cb)
+    if(i>1&&j>1&&ca==b.charAt(j-2)&&a.charAt(i-2)==cb)
      cur[j]=Math.min(cur[j],prev2[j-2]+0.55);
     if(cur[j]<rowMin)rowMin=cur[j];
    }
    if(rowMin>cap)return cap+1;
-   prev2=prev;prev=cur;cur=new double[lb+1];
+   double[] t=prev2;prev2=prev;prev=cur;cur=t;
   }
   return prev[lb];
  }
@@ -136,21 +152,45 @@ public final class TypingTools {
   *  star/personal-dictionary tier), and either a known typo or one
   *  cheap slip away from a real word. Returns the likely intended
   *  word, or null when the learned word looks legit (names, slang). */
+ // v0.18.9 perf: this scanned the whole dictionary (with a
+ // toCharArray+sort per same-length word) and was called once per
+ // LEARNED word per keystroke -- 200 learned words = ~29ms on a
+ // desktop JVM, far worse on-device. Result only depends on the
+ // word (count only gates >=90), so cache it; scan one length
+ // bucket; anagram check via precomputed signatures.
+ private static final Map<String,String> SUSPECT_CACHE=new HashMap<>();
+ private static boolean anagram(String a,String b,int[] base,int[] work){
+  // a,b same length, lowercase a-z (apostrophes already excluded)
+  System.arraycopy(base,0,work,0,26);
+  for(int i=0;i<b.length();i++){char c=b.charAt(i);
+   if(c<'a'||c>'z'||--work[c-'a']<0)return false;}
+  return true;
+ }
  public static String likelyMisspelling(String word,int count,
    java.util.Set<String> dict,java.util.Map<String,String> fixes){
   if(word==null||count>=90)return null;
   String w=word.toLowerCase(Locale.US);
-  if(w.length()<3||!w.matches("[a-z']+")||w.contains("'"))return null;
+  if(w.length()<3||!isWordChars(w)||w.contains("'"))return null;
   if(dict!=null&&dict.contains(w))return null;
   if(fixes!=null&&fixes.containsKey(w))return fixes.get(w);
   if(dict==null)return null;
+  boolean cacheable=dict==DICT_SET&&fixes==FIXES;
+  if(cacheable&&SUSPECT_CACHE.containsKey(w))return SUSPECT_CACHE.get(w);
   String best=null;double bestD=99,secondD=99;
-  char[] sortedW=w.toCharArray();java.util.Arrays.sort(sortedW);
-  for(String cand:dict){
-   if(cand.length()<3||cand.contains("'")||Math.abs(cand.length()-w.length())>1)continue;
+  int[] base=new int[26],work=new int[26];
+  for(int i=0;i<w.length();i++)base[w.charAt(i)-'a']++;
+  java.util.List<Integer> bucket=cacheable
+   ?dictIndicesNearLength(w.length(),1):null;
+  int n=cacheable?bucket.size():0;
+  for(int bi=0;cacheable?bi<n:true;bi++){
+   String cand;
+   if(cacheable)cand=DICTIONARY[bucket.get(bi)];
+   else{ // custom dict (tests): fall through to full scan below
+    cand=null;break;
+   }
+   if(cand.length()<3||cand.contains("'"))continue;
    if(cand.length()==w.length()){
-    char[] sortedC=cand.toCharArray();java.util.Arrays.sort(sortedC);
-    if(!java.util.Arrays.equals(sortedW,sortedC)){
+    if(!anagram(w,cand,base,work)){
      // Substitution typo learned twice used to gain immunity.
      // Flag only the clear slip shape: same first letter, exactly
      // one differing letter, that letter is a neighboring key, and
@@ -169,8 +209,30 @@ public final class TypingTools {
    if(d<bestD){secondD=bestD;bestD=d;best=cand;}
    else if(d<secondD)secondD=d;
   }
+  if(!cacheable){
+   // Custom dictionary (unit tests): same logic, full scan.
+   for(String cand:dict){
+    if(cand.length()<3||cand.contains("'")||Math.abs(cand.length()-w.length())>1)continue;
+    if(cand.length()==w.length()&&!anagram(w,cand,base,work)){
+     if(w.length()<4||cand.charAt(0)!=w.charAt(0)
+       ||!COMMON.contains(cand))continue;
+     int diffs=0,diffAt=-1;
+     for(int i=0;i<w.length();i++)
+      if(w.charAt(i)!=cand.charAt(i)){diffs++;diffAt=i;}
+     if(diffs!=1||!adjacent(w.charAt(diffAt),cand.charAt(diffAt)))continue;
+    }
+    double d=weightedDistCapped(w,cand,1.0);
+    if(d<bestD){secondD=bestD;bestD=d;best=cand;}
+    else if(d<secondD)secondD=d;
+   }
+  }
   // only call it a misspelling when one real word clearly owns it
-  return best!=null&&bestD<=1.0&&secondD-bestD>=0.25?best:null;
+  String result=best!=null&&bestD<=1.0&&secondD-bestD>=0.25?best:null;
+  if(cacheable){
+   if(SUSPECT_CACHE.size()>4000)SUSPECT_CACHE.clear();
+   SUSPECT_CACHE.put(w,result);
+  }
+  return result;
  }
  /** Typed letters appear in order inside the candidate (hlelo-style
   *  subsequence), same first letter. Prediction fallback scoring. */
@@ -182,10 +244,12 @@ public final class TypingTools {
   return j==typed.length();
  }
  public static List<String> dedupe(List<String> in,int max){
-  List<String> out=new ArrayList<>();Set<String> seen=new HashSet<>();
+  List<String> out=new ArrayList<>(Math.max(0,Math.min(max,8)));
   if(in!=null)for(String s:in){
-   if(s==null)continue;String k=s.toLowerCase(Locale.US);
-   if(seen.add(k))out.add(s);
+   if(s==null)continue;
+   boolean dup=false;
+   for(String o:out)if(o.equalsIgnoreCase(s)){dup=true;break;}
+   if(!dup)out.add(s);
    if(out.size()>=max)break;
   }
   return out;
@@ -418,13 +482,30 @@ public final class TypingTools {
   *  learnedNext/nextWords are context sets for the previous word;
   *  expansion is a shorthand expansion already resolved by caller. */
  public static List<Candidate> rankedCorrections(String w,
+   Map<String,Integer> userCounts,Map<String,Long> learnedAt,long now,
+   Set<String> blocked,Set<String> learnedNext,Set<String> nextWords,
+   String expansion,String suppress){
+  // Weights computed only for candidates that pass the filters,
+  // not for every learned word on every keystroke.
+  return rankedCorrectionsInner(w,userCounts,null,learnedAt,now,
+   blocked,learnedNext,nextWords,expansion,suppress);
+ }
+ public static List<Candidate> rankedCorrections(String w,
    Map<String,Integer> userCounts,Map<String,Double> learnedWeights,
+   Set<String> blocked,Set<String> learnedNext,Set<String> nextWords,
+   String expansion,String suppress){
+  return rankedCorrectionsInner(w,userCounts,learnedWeights,null,0,
+   blocked,learnedNext,nextWords,expansion,suppress);
+ }
+ private static List<Candidate> rankedCorrectionsInner(String w,
+   Map<String,Integer> userCounts,Map<String,Double> learnedWeights,
+   Map<String,Long> learnedAt,long now,
    Set<String> blocked,Set<String> learnedNext,Set<String> nextWords,
    String expansion,String suppress){
   List<Candidate> out=new ArrayList<>();
   if(w==null)return out;
   String lw=w.toLowerCase(Locale.US).replace('\u2019','\'');
-  if(lw.isEmpty()||!lw.matches("[a-z']+")||lw.equals(suppress)
+  if(lw.isEmpty()||!isWordChars(lw)||lw.equals(suppress)
     ||protectedToken(w)||(blocked!=null&&blocked.contains(lw)))return out;
   Integer mine=userCounts==null?null:userCounts.get(lw);
   if(mine!=null&&mine>=90)return out;
@@ -462,15 +543,20 @@ public final class TypingTools {
   }
   if(userCounts!=null)for(Map.Entry<String,Integer> e:userCounts.entrySet()){
    String cand=e.getKey();
-   if(cand.length()<3||cand.contains("'")||DICT_SET.contains(cand)
-     ||likelyMisspelling(cand,e.getValue(),DICT_SET,FIXES)!=null
-     ||Math.abs(cand.length()-lw.length())>maxLenDiff)continue;
+   // Cheap rejects first: likelyMisspelling used to run (full dict
+   // scan) for every learned word before the length check.
+   if(cand.length()<3||cand.contains("'")
+     ||Math.abs(cand.length()-lw.length())>maxLenDiff
+     ||DICT_SET.contains(cand)
+     ||likelyMisspelling(cand,e.getValue(),DICT_SET,FIXES)!=null)continue;
    double d=weightedDistCapped(lw,cand,cap);
    if(d>cap)continue;
    boolean ctx=learnedNext!=null&&learnedNext.contains(cand);
    boolean nxt=nextWords!=null&&nextWords.contains(cand);
-   double lwgt=learnedWeights==null?0:
-     (learnedWeights.containsKey(cand)?learnedWeights.get(cand):0);
+   double lwgt=learnedWeights!=null
+     ?(learnedWeights.containsKey(cand)?learnedWeights.get(cand):0)
+     :learnedAt!=null?learnedWeight(e.getValue(),
+        learnedAt.containsKey(cand)?learnedAt.get(cand):0,now):0;
    double score=d+firstLetterPenalty(lw,cand)-lwgt*0.7
      +(ctx?-0.8:nxt?-0.5:0);
    scored.add(new Candidate(cand,d,score,false,ctx||nxt));

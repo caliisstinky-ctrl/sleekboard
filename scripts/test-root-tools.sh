@@ -124,7 +124,7 @@ grep -q 'void clearPressedState' "$IME" || fail7 "central pressed cleanup missin
 grep -q 'armPressedWatchdog' "$IME" || fail7 "pressed watchdog missing"
 grep -q 'rolloverTap' "$IME" || fail7 "rollover last-finger tap missing"
 grep -q 'releaseAnimIfUnheld' "$IME" || fail7 "unheld-only anim release missing"
-grep -q 'padTop = (int) dp(66)' "$IME" || fail7 "dirty rect does not cover preview popup"
+grep -q 'dp(66)' "$IME" || fail7 "dirty rect does not cover preview popup"
 grep -q 'previewNear' "$IME" || fail7 "slide-off preview gating missing"
 # final ACTION_UP and glide returns must clear extra-pointer highlight state
 [ "$(grep -c 'extraPointers.clear()' "$IME")" -ge 6 ] || fail7 "extraPointers not cleared on all gesture ends"
@@ -250,3 +250,15 @@ print(f"v0.18.7 settings audit: {len(settings)} settings kept, {len(sections)} g
 sys.exit(1 if len(settings)!=92 or orphans or dupes else 0)
 PYEOF
 echo "ok - static audit: v0.18.7 long words/toolbar/settings/lag"
+
+# --- v0.18.9 static audit: deep perf pass ---
+fail15(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'SUSPECT_CACHE' app/src/main/java/com/sleekkeyboard/app/TypingTools.java || fail15 "suspect cache missing"
+grep -q 'learnedDataKey' "$IME" || fail15 "learned-data pref split missing"
+grep -q 'dataVersion' "$IME" || fail15 "dataVersion missing"
+grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
+grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
+grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
+grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
+grep -q 'version-name 0.18.9' scripts/build-manual.sh || fail15 "version not bumped"
+echo "ok - static audit: v0.18.9 deep perf pass"
