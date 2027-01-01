@@ -125,6 +125,27 @@ public class TypingToolsTest{
   }
   ok(TypingTools.rankedCorrections("congrats",null,null,null,null,null,null,null).isEmpty(),
    "slang congrats kept");
+  // v0.19.3: slang/everyday words never rewritten (bruh->brush etc)
+  for(String w:new String[]{"bruh","ight","yeet","finna","lowkey","deadass",
+    "viper","discord","spotify","martinez","glasses","meds","pics","info",
+    "prob","def","fav","thru","tho","wtf","idk","ngl","smh","laggy",
+    "bricked","esim","magisk","akita"})
+   ok(TypingTools.DICT_SET.contains(w)
+     &&TypingTools.rankedCorrections(w,null,null,null,null,null,null,null).isEmpty(),
+     "slang kept "+w);
+  ok(TypingTools.FIXES.get("pls")==null&&TypingTools.FIXES.get("thx")==null
+    &&TypingTools.FIXES.get("msg")==null&&TypingTools.FIXES.get("goin")==null,
+   "slang not force-fixed");
+  // real typos still confident after margin tightening
+  for(String[] t:new String[][]{{"trasb","trash"},{"teh","the"},
+    {"keybord","keyboard"},{"autocorect","autocorrect"},{"hellp","hello"}}){
+   java.util.List<TypingTools.Candidate> c=
+    TypingTools.rankedCorrections(t[0],null,null,null,null,null,null,null);
+   ok(!c.isEmpty()&&c.get(0).word.equals(t[1])
+     &&TypingTools.correctionConfident(t[0],c,
+       TypingTools.FIXES.containsKey(t[0]),1),
+     "still fixes "+t[0]+" -> "+t[1]+" got "+c);
+  }
   // dictionary expanded + deduped, tech vocab present
   ok(TypingTools.DICTIONARY.length>3000,"dictionary expanded "+TypingTools.DICTIONARY.length);
   ok(TypingTools.DICTIONARY.length==TypingTools.DICT_SET.size(),"dictionary deduped");

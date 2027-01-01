@@ -1373,9 +1373,16 @@ public class SleekImeService extends InputMethodService {
         for (String[] x : e) EXPAND.put(x[0], x[1]);
     }
     // Slang that stays if you space it, but the spelled-out version is
-    // offered in the top bar.
+    // offered in the top bar. v0.19.3: ALL shorthand lives here now --
+    // fr/ngl/rn/u/ur/pls/thx/pics/info used to be force-expanded on
+    // space, which is autocorrect rewriting how you actually talk.
+    // Only i->I and ure->you're still auto-expand (see expansionFor).
     static final java.util.Map<String,String> EXPAND_ALT = new java.util.HashMap<>();
     static {
+        for (java.util.Map.Entry<String,String> x : EXPAND.entrySet())
+            if (!x.getKey().equals("i") && !x.getKey().equals("ure"))
+                EXPAND_ALT.put(x.getKey(), x.getValue());
+        EXPAND.keySet().retainAll(java.util.Arrays.asList("i","ure"));
         EXPAND_ALT.put("gonna","going to"); EXPAND_ALT.put("wanna","want to");
         EXPAND_ALT.put("gotta","have to"); EXPAND_ALT.put("kinda","kind of");
         EXPAND_ALT.put("sorta","sort of"); EXPAND_ALT.put("yeah","yes");
@@ -1383,13 +1390,11 @@ public class SleekImeService extends InputMethodService {
     }
     String expansionFor(String lw) {
         if (!flag("patch_expand", true)) return null;
-        if (lw.equals("ur")) return YOURE_AFTER.contains(prevWord) ? "you're" : "your";
-        return EXPAND.get(lw);
+        return EXPAND.get(lw); // i / ure only; slang is offer-only
     }
     String expansionAlt(String lw) {
         if (!flag("patch_expand", true)) return null;
-        if (lw.equals("ur")) return YOURE_AFTER.contains(prevWord) ? "your" : "you're";
-        if (lw.equals("u")) return "your";
+        if (lw.equals("ur")) return YOURE_AFTER.contains(prevWord) ? "you're" : "your";
         return EXPAND_ALT.get(lw);
     }
     void saveUserDict(java.util.Map<String,Integer> m) {
@@ -2405,6 +2410,12 @@ public class SleekImeService extends InputMethodService {
         int cfgOneHand = 0, cfgKbWidth = 100, cfgLandWidth = 100;
         int cfgFloatWidth = 88, cfgSplitGap = 48, cfgSpaceWidth = 100;
         boolean cfgFloating = false, cfgSplit = false;
+        // Per-frame mech colors/time, computed once in onDraw instead
+        // of blendOver/luminance/currentTimeMillis per key per frame.
+        long frameNow = 0;
+        int frameWallL = 0, frameWallR = 0, frameWallB = 0;
+        int frameShadowAlpha = 130, frameFuncFill = 0, frameMatteFill = 0;
+        boolean frameLightCap = false;
         void snapshotAnimConfig(int[] col) {
             if (!cfgDirty) return;
             cfgDirty = false;
@@ -2500,7 +2511,8 @@ public class SleekImeService extends InputMethodService {
             if (a == null || !cfgAnimOn) return 0f;
             if (a.toolbar && !cfgAnimToolbar) return 0f;
             return AppearanceTools.animProgress(a.start, a.release,
-                    System.currentTimeMillis(), animDuration(), cfgAnimRelease);
+                    frameNow > 0 ? frameNow : System.currentTimeMillis(),
+                    animDuration(), cfgAnimRelease);
         }
         boolean animsAlive() {
             if (!cfgAnimOn) return false;
@@ -2663,8 +2675,12 @@ public class SleekImeService extends InputMethodService {
                 if (!entrance && !rgb) return;
                 invalidate();
                 rgbTickerOn = true;
-                handler.postDelayed(this,
-                    entrance || cfgRgbSmooth ? 33 : 66);
+                // v0.19.3 lag: animated RGB (Wave default) used to
+                // full-invalidate every 33ms forever while shown --
+                // ~1000 mech draw ops 30x/sec competing with typing.
+                // 66ms still reads smooth; entrance/fade stay 33.
+                handler.postDelayed(this, entrance ? 33
+                    : MechTools.rgbAnimated(cfgRgbEffect) ? 66 : 33);
             }
         };
         boolean rgbFadeAlive() {
@@ -3611,6 +3627,20 @@ public class SleekImeService extends InputMethodService {
             }
             int[] col = colCache;
             snapshotAnimConfig(col);
+            frameNow = System.currentTimeMillis();
+            {
+                int wallBase = AppearanceTools.blendOver(col[1],
+                    0xFF000000, 150);
+                frameWallL = AppearanceTools.shade(wallBase, -.18f);
+                frameWallR = AppearanceTools.shade(wallBase, -.38f);
+                frameWallB = AppearanceTools.shade(wallBase, -.55f);
+                frameShadowAlpha =
+                    AppearanceTools.luminance(col[0]) > .5 ? 70 : 130;
+                frameFuncFill = AppearanceTools.blendOver(col[1], col[0], 70);
+                frameLightCap = AppearanceTools.luminance(col[1]) > .5;
+                frameMatteFill = AppearanceTools.blendOver(0xFFFFFFFF,
+                    col[1], frameLightCap ? 10 : 22);
+            }
             kickRgbTicker();
             boolean devStats = cfgDevStats;
             boolean devSafe = cfgDevSafe;
@@ -3713,7 +3743,7 @@ public class SleekImeService extends InputMethodService {
             canvas.drawRect(kbLeft + gap, toolbarH - dp(1),
                     kbRight - gap, toolbarH, p);
             p.setAlpha(255);
-            float clipPad = dp(40);
+            float clipPad = dp(16);
             for (Key k : toolbar)
                 if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
             for (Key k : toolbar2)
@@ -3816,7 +3846,7 @@ public class SleekImeService extends InputMethodService {
         }
         void invalidateKey(Key k) {
             if (k == null || k.rect.width() <= 0) { invalidate(); return; }
-            int pad = (int) dp(36), padTop = (int) dp(68);
+            int pad = (int) dp(18), padTop = (int) dp(68);
             invRect.set((int) k.rect.left - pad,
                 (int) k.rect.top - padTop,
                 (int) k.rect.right + pad,
@@ -3938,8 +3968,9 @@ public class SleekImeService extends InputMethodService {
                 float sink = dp(MechTools.sinkDp(cfgProfile, sinkProg,
                     cfgDepthScale));
                 // entrance: staggered rise-in on window show
-                float ent = cfgEntrance ? MechTools.entranceProgress(
-                    shownAt, System.currentTimeMillis(),
+                float ent = cfgEntrance && frameNow - shownAt < 700
+                    ? MechTools.entranceProgress(
+                    shownAt, frameNow,
                     (int) (k.rect.top / Math.max(1f, k.rect.height())),
                     (int) (k.rect.left / Math.max(1f, k.rect.width()))) : 1f;
                 float entOff = (1f - AppearanceTools.easeOut(ent)) * dp(14);
@@ -3953,13 +3984,18 @@ public class SleekImeService extends InputMethodService {
                     float dist = lastPressX < 0 ? 9f : (float) Math.hypot(
                         (base.centerX() - lastPressX) / vw,
                         (base.centerY() - lastPressY) / vh);
-                    long nowMs = System.currentTimeMillis();
+                    long nowMs = frameNow;
                     int rgb = MechTools.rgbColor(cfgRgbEffect, cfgRgbColor,
                         base.centerX() / vw, base.centerY() / vh,
                         nowMs,
                         lastPressAt < 0 ? -1 : nowMs - lastPressAt,
                         dist, cfgRgbIntensity);
-                    if (cfgRgbSmooth) {
+                    // Temporal fade only where effects cut off hard
+                    // (reactive/ripple/starlight/rain). Continuous
+                    // effects skip the per-key HashMap churn entirely.
+                    boolean fadeFx = cfgRgbEffect == 3 || cfgRgbEffect == 4
+                        || cfgRgbEffect == 5 || cfgRgbEffect == 6;
+                    if (cfgRgbSmooth && fadeFx) {
                         Integer prev = rgbShown.get(k.id);
                         Long at = rgbShownAt.get(k.id);
                         rgb = prev == null ? rgb : MechTools.smoothRgb(
@@ -3974,12 +4010,12 @@ public class SleekImeService extends InputMethodService {
                     }
                     if (AppearanceTools.alphaOf(rgb) > 4) {
                         p.setStyle(Paint.Style.FILL); p.setShader(null);
-                        // Smooth fade: 5 thin falloff layers melt the
-                        // glow edge; off = original 2 hard layers.
-                        int layers = cfgRgbSmooth ? 5 : 2;
+                        // 3 falloff layers (was 5): same melted edge,
+                        // 40% fewer glow draws on every key/frame.
+                        int layers = cfgRgbSmooth ? 3 : 2;
                         for (int layer = layers; layer >= 1; layer--) {
                             RectF g = mechRect; g.set(base);
-                            float grow = dp((cfgRgbSmooth ? 1.4f : 2.5f)
+                            float grow = dp((cfgRgbSmooth ? 2.2f : 2.5f)
                                 * layer);
                             g.inset(-grow, -grow);
                             p.setColor(rgb);
@@ -3995,12 +4031,10 @@ public class SleekImeService extends InputMethodService {
                         p.setAlpha(255);
                     }
                 }
-                int wallBase = AppearanceTools.blendOver(col[1],
-                    0xFF000000, 150);
-                // floor shadow
+                // floor shadow (colors precomputed once per frame)
                 p.setStyle(Paint.Style.FILL); p.setShader(null);
                 p.setColor(0xFF000000);
-                p.setAlpha(AppearanceTools.luminance(col[0]) > .5 ? 70 : 130);
+                p.setAlpha(frameShadowAlpha);
                 RectF sh = mechRect;
                 sh.set(base.left + dp(1), base.bottom - depth * .2f,
                     base.right - dp(1), base.bottom + dp(2.5f));
@@ -4011,9 +4045,7 @@ public class SleekImeService extends InputMethodService {
                 float insetY = base.height() * prof[1] * .8f;
                 float capTop = base.top + sink + entOff * 0f;
                 float capBottom = base.bottom - depth + sink;
-                int wallL = AppearanceTools.shade(wallBase, -.18f);
-                int wallR = AppearanceTools.shade(wallBase, -.38f);
-                int wallB = AppearanceTools.shade(wallBase, -.55f);
+                int wallL = frameWallL, wallR = frameWallR, wallB = frameWallB;
                 // bottom face
                 scratchPath.reset();
                 scratchPath.moveTo(base.left + insetX, capBottom);
@@ -4121,9 +4153,7 @@ public class SleekImeService extends InputMethodService {
                     || k.id.equals("abc") || k.id.equals("sym2")
                     || k.id.equals("emoji") || k.id.equals("globe"));
             int baseFill = isPressed ? col[2] : (isToolbar ? col[0]
-                    : isFunctionKey
-                        ? AppearanceTools.blendOver(col[1], col[0], 70)
-                        : col[1]);
+                    : isFunctionKey ? frameFuncFill : col[1]);
             int fill = baseFill;
             if (mech && !isPressed) {
                 boolean accentCluster =
@@ -4137,8 +4167,7 @@ public class SleekImeService extends InputMethodService {
                     baseFill = fill;
                 } else if (!isFunctionKey) {
                     // matte cap: slight top-light baked into fill
-                    fill = AppearanceTools.blendOver(0xFFFFFFFF, fill,
-                        AppearanceTools.luminance(fill) > .5 ? 10 : 22);
+                    fill = frameMatteFill;
                     baseFill = fill;
                 }
             }
@@ -4244,33 +4273,34 @@ public class SleekImeService extends InputMethodService {
                 p.setAlpha(255); canvas.restore();
             }
             if (mech && cfgMatte) {
-                canvas.save();
-                scratchPath.reset();
-                scratchPath.addRoundRect(r, keyCorner, keyCorner,
-                    Path.Direction.CW);
-                canvas.clipPath(scratchPath);
-                boolean lightCap = AppearanceTools.luminance(fill) > .5;
-                // top sheen + bottom shade = matte molded plastic
+                // v0.19.3 lag: was save+clipPath+restore + 14 grain
+                // circles per key per frame. Same look, no clip:
+                // sheen/shade as inset round rects, 5 grain dots
+                // kept inside the cap bounds.
+                boolean lightCap = frameLightCap;
                 p.setStyle(Paint.Style.FILL); p.setShader(null);
+                RectF band = mechRect;
+                band.set(r.left + dp(1), r.top + dp(1),
+                    r.right - dp(1), r.top + r.height() * .32f);
                 p.setColor(0xFFFFFFFF); p.setAlpha(lightCap ? 26 : 20);
-                canvas.drawRect(r.left, r.top, r.right,
-                    r.top + r.height() * .32f, p);
+                canvas.drawRoundRect(band, keyCorner, keyCorner, p);
+                band.set(r.left + dp(1), r.bottom - r.height() * .22f,
+                    r.right - dp(1), r.bottom - dp(1));
                 p.setColor(0xFF000000); p.setAlpha(34);
-                canvas.drawRect(r.left, r.bottom - r.height() * .22f,
-                    r.right, r.bottom, p);
-                // deterministic grain
+                canvas.drawRoundRect(band, keyCorner, keyCorner, p);
                 int seed = (k.label == null ? 7 : k.label.hashCode())
                     ^ (int) k.rect.left * 31 ^ (int) k.rect.top;
                 p.setColor(lightCap ? 0xFF000000 : 0xFFFFFFFF);
-                for (int i = 0; i < 14; i++) {
+                for (int i = 0; i < 5; i++) {
                     seed = seed * 1103515245 + 12345;
-                    float gx = r.left + ((seed >>> 8) % 1000) / 1000f * r.width();
+                    float gx = r.left + r.width() * (0.12f
+                        + ((seed >>> 8) % 760) / 1000f);
                     seed = seed * 1103515245 + 12345;
-                    float gy = r.top + ((seed >>> 8) % 1000) / 1000f * r.height();
+                    float gy = r.top + r.height() * (0.12f
+                        + ((seed >>> 8) % 760) / 1000f);
                     p.setAlpha(10 + ((seed >>> 20) % 14));
                     canvas.drawCircle(gx, gy, dp(.7f), p);
                 }
-                // sculpted dish
                 float dish = MechTools.PROFILES[cfgProfile][3];
                 if (dish > .25f && r.width() > dp(22)) {
                     p.setStyle(Paint.Style.STROKE);
@@ -4283,7 +4313,6 @@ public class SleekImeService extends InputMethodService {
                     p.setStyle(Paint.Style.FILL);
                 }
                 p.setAlpha(255);
-                canvas.restore();
             }
             // Glow ring only on the pressed/animating key. Idle keys used
             // to all wear a halo plus a border, which read as a double

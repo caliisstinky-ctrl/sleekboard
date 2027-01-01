@@ -263,7 +263,7 @@ grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
 grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
 grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
 grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
-grep -q 'version-name 0.19.2' scripts/build-manual.sh || fail15 "version not bumped"
+grep -q 'version-name 0.19.3' scripts/build-manual.sh || fail15 "version not bumped"
 echo "ok - static audit: v0.18.9 deep perf pass"
 
 # --- v0.19.0 static audit: mechanical redo ---
@@ -301,3 +301,12 @@ grep -q 'empty fragment offers saved emails' tests/TypingToolsTest.java || fail1
 grep -q 'patch_incognito",false' "$MAIN" || fail18 "all-on incognito trap not fixed"
 grep -q '"savedEmails","learnedAt","blockedWords"' "$MAIN" || fail18 "dev sensitive keys incomplete"
 echo "ok - static audit: v0.19.2 autofill + storage"
+
+# --- v0.19.3 static audit: lag + autocorrect sanity ---
+fail19(){ echo "STATIC FAIL: $1"; exit 1; }
+grep -q 'rgbAnimated(cfgRgbEffect) ? 66' "$IME" || fail19 "rgb ticker not slowed"
+grep -q 'frameWallL' "$IME" || fail19 "frame mech color cache missing"
+grep -q 'fadeFx' "$IME" || fail19 "rgb fade map gating missing"
+grep -q 'slang kept' tests/TypingToolsTest.java || fail19 "slang tests missing"
+grep -q 'offer-only' "$IME" || fail19 "slang expansion not offer-only"
+echo "ok - static audit: v0.19.3 lag + autocorrect sanity"

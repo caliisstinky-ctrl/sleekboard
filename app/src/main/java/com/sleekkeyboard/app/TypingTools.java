@@ -354,6 +354,44 @@ public final class TypingTools {
   // congratulations, relationship...). Plurals/ly forms generated.
   String longWords="installation congratulations separately embarrassing friendship relationship interesting wonderful supposedly absolutely forgotten hopeful careful hopefully beautiful everything something together important different understand remembering notification notifications autocorrect keyboard settings prediction dictionary environment government experience immediately necessary successful restaurant pronunciation recommended maintenance knowledge basically actually probably especially definitely unfortunately separately occasion accommodate questionnaire similar vegetarian wherever tomorrow yesterday calendar believe achieve liaison possession referring repetition vacuum writing language library finally really weird because friend people welcome message install update download account password username profile permission wallpaper launcher browser computer network website toolbar suggestion correction birthday holiday vacation breakfast kitchen bathroom apartment student teacher doctor sister brother family morning evening weekend afternoon somebody everybody nobody anybody somewhere everywhere anywhere nowhere however whatever whenever wherever whoever therefore otherwise meanwhile instead besides finally recently probably certainly definitely absolutely completely totally really actually basically literally honestly seriously hopefully luckily unfortunately fortunately suddenly quickly slowly carefully easily happily sadly angry hungry tired ready sorry please thanks hello congrats awesome amazing wonderful beautiful terrible horrible fantastic incredible unbelievable impossible possible necessary important different difficult easy simple strong weak happy sad funny serious careful dangerous safe sorry glad afraid proud brave polite kind friendly lovely lonely silly honest single double married available public private personal local national general specific certain similar recent current previous serious special regular normal formal casual official legal illegal medical mental physical social political economic historical cultural natural human animal plant water fire earth air wind rain snow storm thunder lightning rainbow sunshine moonlight starlight daylight midnight tonight tomorrow yesterday weekend weekday holiday birthday anniversary celebration graduation wedding funeral hospital pharmacy medicine doctor nurse patient health disease illness injury accident emergency police officer teacher student principal school college university library museum theater cinema restaurant grocery supermarket shopping clothing fashion jewelry furniture kitchen bathroom bedroom living dining garden garage basement upstairs downstairs neighbor neighborhood community city town village country state nation world planet universe galaxy ocean river lake mountain forest desert island beach coast valley bridge tunnel highway street avenue boulevard airport station terminal platform ticket passport luggage baggage journey travel vacation adventure experience memory remember forget understand believe imagine realize recognize remember describe explain discuss decide choose prefer suggest recommend complain apologize introduce invite celebrate congratulate appreciate respect admire enjoy prefer hate love like want need hope wish expect promise agree disagree argue discuss explain describe mention remind warn advise suggest offer refuse accept receive send bring take carry catch throw kick hit push pull open close start finish begin continue stop wait stay leave arrive return enter exit cross climb jump run walk swim fly drive ride travel visit meet talk speak listen hear see look watch feel smell taste touch think know learn teach study read write draw sing dance play work rest sleep wake dream laugh cry smile shout whisper scream";
   for(String w:longWords.split(" "))out.add(w);
+  // Slang + everyday words people actually type. Missing here meant
+  // autocorrect rewrote them (bruh->brush, ight->night, yeet->yet,
+  // martinez->marine, meds->mess). In the dictionary = never touched.
+  addWords(out,"bruh ight yeet finna lowkey highkey deadass viper discord "
+   +"spotify martinez glasses meds wtf pics info prob def fav thru tho "
+   +"wya hbu wyd fyi eta smh idk ngl rn fr pls plz thx msg appt addr "
+   +"gud bet cap bussin rizz gyatt skibidi sigma ohio fanum aura mewing "
+   +"looksmaxxing mogging copium hopium malding seething coping ratio "
+   +"based cringe mid sus vent imposter crewmate amongus fortnite minecraft "
+   +"roblox valorant apex codm warzone zombies multiplayer respawn loadout "
+   +"drift drifting rc servo camber toe caster ackerman understeer oversteer "
+   +"chassis sakura specr yokomo mst overdose reved rdx fxx grk lp86 "
+   +"ebt medi-cal optometry rubicon clipper bart amtrak concord pleasant "
+   +"pacheco alhambra monument viking sunvalley safeway walmart target "
+   +"domino petco autozone oreilly ross macys journeys tillys ace "
+   +"verizon metro visible mint tmobile att esim imei porting carrier "
+   +"rooted magisk module modules zygisk lsposed rom lineage resurrection "
+   +"pixel oriole bootloader fastboot recovery twrp orangefox kernel "
+   +"github discord reddit youtube twitch instagram tiktok snapchat "
+   +"gmail proton outlook icloud drive photos calendar contacts "
+   +"wifi bluetooth hotspot vpn dns proxy server vps domain hosting "
+   +"apk apks installer hub launcher keyboard autocorrect lag laggy "
+   +"glitch glitchy buggy crash crashes crashing freeze freezes frozen "
+   +"brick bricked bootloop reboot reboots restart restarts update updates "
+   +"install installs installing uninstall download downloads uploading "
+   +"notification notifications vibrate vibration haptic haptics "
+   +"wallpaper wallpapers theme themes violet purple pink black "
+   +"amoled oled lcd refresh hz fps ping latency bandwidth "
+   +"dog dogs puppy puppies akita phantom service harness leash "
+   +"rent landlord housing shelter homeless tent encampment "
+   +"ssi disability benefits snap calfresh medi cal insurance "
+   +"prescription prescriptions refill refills pharmacy vyvanse "
+   +"anxiety depression therapy therapist counselor psychiatrist "
+   +"yeah yep nope nah huh bruh bro dude man guys yall gonna wanna "
+   +"gotta kinda sorta dunno lemme gimme gotcha congrats thanks "
+   +"please sorry hello hey hi bye okay ok cool nice awesome sick "
+   +"fire lit dope fresh clean dirty trash garbage junk crap damn "
+   +"hell shit fuck fucking fucked bitch ass dick pussy nigga niggas");
   return out.toArray(new String[0]);
  }
  private static boolean isVowel(char c){return "aeiou".indexOf(c)>=0;}
@@ -388,8 +426,7 @@ public final class TypingTools {
             {"accomodate","accommodate"},{"embarass","embarrass"},{"millenium","millennium"},
             {"questionaire","questionnaire"},{"restaraunt","restaurant"},{"tommorrow","tomorrow"},
             {"wich","which"},{"thier","their"},{"theree","there"},{"aboutt","about"},{"peopel","people"},
-            {"littel","little"},{"goood","good"},{"gud","good"},{"pls","please"},{"thx","thanks"},
-            {"msg","message"},{"tmrw","tomorrow"},{"todays","today's"},{"tonites","tonight's"},
+            {"littel","little"},{"goood","good"},{"gud","good"},{"tmrw","tomorrow"},{"todays","today's"},{"tonites","tonight's"},
             {"wierd","weird"},{"seige","siege"},{"peice","piece"},{"acheive","achieve"},
             {"beleive","believe"},{"calender","calendar"},{"cemetary","cemetery"},{"changable","changeable"},
             {"collectable","collectible"},{"concious","conscious"},{"dissapear","disappear"},
@@ -416,10 +453,7 @@ public final class TypingTools {
         };
         for (String[] e : f) FIXES.put(e[0], e[1]);
   String[][] extra={
-   {"becuse","because"},{"goin","going"},{"makin","making"},
-   {"tryin","trying"},{"readin","reading"},{"comin","coming"},
-   {"doin","doing"},{"lookin","looking"},{"talkin","talking"},
-   {"gettin","getting"},{"walkin","walking"},{"runnin","running"},
+   {"becuse","because"},
    {"helo","hello"},{"sory","sorry"},{"thnaks","thanks"},
    {"pleese","please"},{"welcom","welcome"},{"mesage","message"},
    {"keybord","keyboard"},{"instal","install"},{"updte","update"}
@@ -590,17 +624,24 @@ public final class TypingTools {
   int st=Math.max(0,Math.min(2,strength));
   double marginAdj=st==0?0.25:st==2?-0.08:0;
   double capAdj=st==0?-0.15:st==2?0.15:0;
-  if(cands.size()==1)return d<=1.05+capAdj||(len>=7&&d<=2.05+capAdj);
-  if(d<=0.62+capAdj)return margin>=0.05+marginAdj||best.common||best.context;
+  // No common/context margin bypass: that rewrote any slang word
+  // sitting one edit from a common word (bruh->brush, ight->night)
+  // no matter how close the runner-up was. Margin or nothing.
+  if(cands.size()==1)return d<=1.05+capAdj
+   ||(len>=9&&d<=2.05+capAdj
+     &&Math.abs(best.word.length()-len)<=1);
+  if(d<=0.62+capAdj)return margin>=0.05+marginAdj;
   if(d<=1.0+capAdj&&len>=4)
-   return margin>=0.12+marginAdj||best.common||best.context;
+   return margin>=0.12+marginAdj
+    ||((best.common||best.context)&&margin>=0.05+marginAdj);
   if(d<=1.35+capAdj&&len>=5)return margin>=0.30+marginAdj;
   if(d<=1.7+capAdj&&len>=6)return margin>=0.45+marginAdj;
   // Long words carry more signal: one clear leader at moderate
   // distance is a safe fix (rembering -> remembering, d=2).
   double distMargin=cands.size()>1?cands.get(1).dist-d:99;
   if(len>=8&&d<=2.05+capAdj)
-   return margin>=0.30+marginAdj||distMargin>=0.5;
+   return (margin>=0.30+marginAdj||distMargin>=0.5)
+    &&Math.abs(best.word.length()-len)<=2;
   if(len>=7&&d<=1.35+capAdj)return margin>=0.10+marginAdj;
   if(d<=2.2+capAdj&&len>=8)return margin>=0.60+marginAdj;
   return false;

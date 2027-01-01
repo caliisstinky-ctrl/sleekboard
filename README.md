@@ -1,4 +1,4 @@
-# sleekboard v0.19.2
+# sleekboard v0.19.3
 yeah it's a keyboard. gboard vibes, my code tho. mechanical redo: 3d caps that sink, side walls, matte grain,
 rgb backlight, synthesized switch sounds. pink tiny accent.
 vibe coded by cali + cali's musekick.

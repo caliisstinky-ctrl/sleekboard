@@ -1,3 +1,52 @@
+# SleekBoard v0.19.3 — release notes
+
+Lag + autocorrect sanity release. Cali report: "keyboard trash,
+hard to fuckin type" + "autocorrect cancer." Both real:
+
+Lag (typing competed with the decoration):
+- Animated RGB (Wave is the default) full-invalidated the whole
+  keyboard every 33ms forever while shown — ~1000 mechanical draw
+  ops 30x/sec. Animated effects now tick at 66ms; entrance and
+  fade-out stay 33ms. Wave still reads smooth.
+- Per-key frame work cut: RGB glow 5 layers -> 3, matte grain
+  14 circles + save/clipPath/restore per key -> 5 dots, no clip,
+  sheen/shade as inset round rects (same look).
+- Wall/shadow/function/matte colors + frame time computed once
+  per frame instead of blendOver/luminance/currentTimeMillis
+  per key. Entrance math skipped after 700ms.
+- Temporal RGB fade map only for cutoff effects
+  (reactive/ripple/starlight/rain); continuous effects skip the
+  per-key HashMap churn.
+- Partial-repaint clip pad 40dp -> 16dp, key invalidate pad
+  36dp -> 18dp: a press repaint no longer redraws neighbors.
+
+Autocorrect (stop rewriting how you talk):
+- Slang/everyday vocab added to the dictionary: bruh, ight,
+  yeet, finna, lowkey, deadass, viper, discord, spotify,
+  martinez, glasses, meds, pics, info, prob, def, fav, thru,
+  tho, wtf, idk, ngl, smh, laggy, bricked, esim, magisk, akita
+  + RC/carrier/ROM/local vocab. These were being rewritten:
+  bruh->brush, ight->night, yeet->yet, martinez->marine,
+  meds->mess.
+- Shorthand force-expansion removed: fr, ngl, rn, u, ur, pls,
+  thx, pics, info, msg, appt, addr, wya, hbu, wyd, smh, fyi,
+  eta, bc, cuz, idk, tbh, btw, asap, omw, brb, ttyl, lmk, nvm,
+  ofc, prob, def, fav, thru, tho, dunno, lemme, gimme, gotcha
+  now stay exactly as typed; the spelled-out version is offered
+  in the top bar to tap. Only i->I and ure->you're auto-expand.
+- pls/thx/msg/goin/makin-style entries removed from the typo-fix
+  table for the same reason.
+- Confidence: common/context words no longer bypass the score
+  margin (that bypass rewrote any slang one edit from a common
+  word). Single-candidate long-word fixes tightened
+  (martinez->marine shape no longer fires). Real typos still
+  fix: teh, trasb->trash, keybord, autocorect, hellp verified
+  in tests.
+
+- Installs over v0.19.2, same signer, settings/dictionary/emails
+  kept, no INTERNET permission. Full test suite + static audits
+  pass. Not device-tested: Cali verdict on typing feel.
+
 # SleekBoard v0.19.2 — release notes
 
 Autofill + storage fix release. Cali report: "autofill when on
