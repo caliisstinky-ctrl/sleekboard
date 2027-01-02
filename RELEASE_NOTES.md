@@ -1,3 +1,15 @@
+# SleekBoard v0.21.0 — release notes
+
+Gboard-style word storage, prediction, correction, toolbar
+(functional equivalent, original code, no Google assets).
+
+- Personal dictionary shortcuts (omw -> on my way on space),
+  managed in Prediction & dictionary, toggleable.
+- Trigram next-word prediction over learned bigrams.
+- Short/medium/long correction classes with length-scaled caps.
+- Idle icon toolbar <-> typing suggestion strip, Gboard-style.
+- Installs over v0.20.0, same signer, no INTERNET.
+
 # SleekBoard v0.20.0 — release notes
 
 Type Lab default + full design presets + theme maker + 3D press.
@@ -52,7 +64,8 @@ to real keyboard actions; earlier boards become presets too.
 
 # SleekBoard v0.19.3 — release notes
 
-Lag + autocorrect sanity release. Cali report: "hard to type" + autocorrect complaints. Both real:
+Lag + autocorrect sanity release. Cali report: "keyboard trash,
+hard to fuckin type" + "autocorrect cancer." Both real:
 
 Lag (typing competed with the decoration):
 - Animated RGB (Wave is the default) full-invalidated the whole

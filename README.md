@@ -1,10 +1,23 @@
-# sleekboard v0.20.0
+# sleekboard v0.21.0
 yeah it's a keyboard. gboard vibes, my code tho. type lab default: flat borderless keys,
 coral accent, mono labels, marquee strip. 9 full design presets + theme maker in the
 themes tab, 3d key press, mechanical caps + rgb in classic.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.21.0 — gboard word storage / prediction / toolbar:
+- personal dictionary shortcuts: add omw=on my way in prediction
+  & dictionary, expands on space like gboard. toggle in settings.
+- next-word prediction learns two-word context (thank you -> so)
+  on top of bigrams, on-device only.
+- correction by word length: short words barely touched, medium
+  one clear slip, long words two slips with a clear margin.
+- current gboard toolbar behavior in classic+gboard strip mode:
+  idle shows emoji/clipboard/settings/voice icons, typing swaps
+  in the suggestion strip (typed | fix | alt). toggle in toolbar.
+- installs over v0.20.0, same signer, settings/dictionary kept,
+  no INTERNET permission.
 
 new in v0.20.0 — type lab + presets + theme maker:
 - fresh installs start on type lab exactly as picked (flat

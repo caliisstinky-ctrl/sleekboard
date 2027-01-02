@@ -498,6 +498,47 @@ public final class TypingTools {
    return 0;
   return 0.45;
  }
+ // Gboard-style length classes: short words get almost no rope,
+ // medium words one clear slip, long words two slips with margin.
+ public static int wordClass(String w){int n=w==null?0:w.length();
+  return n<=3?0:n<=6?1:2;}
+ // Personal dictionary shortcuts: "omw=on my way" lines, no ';'.
+ public static Map<String,String> parseShortcuts(String raw){
+  Map<String,String> out=new LinkedHashMap<>();
+  if(raw==null)return out;
+  for(String line:raw.split("\n")){int eq=line.indexOf('=');
+   if(eq<=0)continue;String k=line.substring(0,eq).trim().toLowerCase(Locale.US);
+   String v=line.substring(eq+1).trim();
+   if(k.matches("[a-z0-9_-]{1,24}")&&!v.isEmpty()&&v.length()<=200)out.put(k,v);}
+  return out;}
+ public static String serializeShortcuts(Map<String,String> m){
+  StringBuilder b=new StringBuilder();
+  if(m!=null)for(Map.Entry<String,String> e:m.entrySet()){
+   if(b.length()>0)b.append("\n");b.append(e.getKey()).append('=').append(e.getValue());}
+  return b.toString();}
+ // Top next words for a "a>b" trigram / "a" bigram prefix in count map.
+ public static List<String> topNext(Map<String,Integer> counts,String prefix,int max){
+  List<String> out=new ArrayList<>();if(counts==null||prefix==null)return out;
+  String p=prefix+">";String[] best=new String[max];int[] bn=new int[max];
+  Arrays.fill(bn,-1);
+  for(Map.Entry<String,Integer> e:counts.entrySet()){String k=e.getKey();
+   if(!k.startsWith(p))continue;String w=k.substring(p.length());
+   if(w.isEmpty()||w.contains(">"))continue;int n=e.getValue();
+   if(n<=bn[max-1])continue;int slot=0;while(slot<max-1&&n<=bn[slot])slot++;
+   for(int i=max-1;i>slot;i--){best[i]=best[i-1];bn[i]=bn[i-1];}
+   best[slot]=w;bn[slot]=n;}
+  for(String w:best)if(w!=null)out.add(w);return out;}
+ // Gboard strip order: typed word | autocorrect (center) | alt.
+ public static List<String> gboardStrip(String typed,String fix,
+   List<String> completions,List<String> corrections,int max){
+  List<String> out=new ArrayList<>();
+  if(typed!=null&&!typed.isEmpty())out.add(typed);
+  if(fix!=null&&!out.contains(fix))out.add(fix);
+  if(completions!=null)for(String w:completions)
+   if(out.size()<max&&!out.contains(w))out.add(w);
+  if(corrections!=null)for(String w:corrections)
+   if(out.size()<max&&!out.contains(w))out.add(w);
+  return out.size()>max?out.subList(0,max):out;}
  public static double correctionCap(int len){
   return len<=3?1.0:len<=4?1.1:len<=6?1.7:len<=8?2.2:2.6;
  }

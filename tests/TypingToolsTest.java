@@ -206,6 +206,25 @@ public class TypingToolsTest{
    "one letter too little for email rank");
   ok("ca".equals(TypingTools.emailFragment("ca")),
    "email prefix fragment before @");
+    // gboard word storage / prediction / strip / length classes
+  ok(TypingTools.wordClass("cat")==0&&TypingTools.wordClass("hello")==1
+    &&TypingTools.wordClass("keyboard")==2,"word classes short/med/long");
+  java.util.Map<String,String> sc=TypingTools.parseShortcuts("omw=on my way\nbad line\nTY=thank you");
+  ok("on my way".equals(sc.get("omw"))&&"thank you".equals(sc.get("ty"))
+    &&sc.size()==2,"personal shortcuts parse");
+  ok(TypingTools.parseShortcuts(TypingTools.serializeShortcuts(sc)).equals(sc),
+    "shortcuts roundtrip");
+  java.util.Map<String,Integer> tri=new java.util.HashMap<>();
+  tri.put("thank>you>so",5);tri.put("thank>you>for",2);tri.put("thank>you",9);
+  ok(TypingTools.topNext(tri,"thank>you",3).equals(Arrays.asList("so","for")),
+    "trigram next-word");
+  ok(TypingTools.gboardStrip("teh","the",Arrays.asList("them"),
+    Arrays.asList("tea"),3).equals(Arrays.asList("teh","the","them")),
+    "gboard strip typed|fix|alt");
+  // short/medium/long correction behavior
+  ok(TypingTools.correctionCap(3)<TypingTools.correctionCap(6)
+    &&TypingTools.correctionCap(6)<TypingTools.correctionCap(10),
+    "correction cap grows with length");
   System.out.println("TypingToolsTest "+(n-f)+"/"+n);
   if(f>0)System.exit(1);
  }

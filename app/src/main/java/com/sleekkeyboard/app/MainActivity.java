@@ -67,6 +67,8 @@ public class MainActivity extends Activity{
  {"Theme","Key Shape Selection","patch_key_shape","1","corner slider shapes the keys too"},
  {"Theme","Key Borders","patch_borders","0","off = clean gboard-style keys, on = thin borders"},
  {"Theme","Spacebar Text / Icon","patch_space_logo","1","15 animated presets, icon, custom text, or blank — options inside"},
+ {"Toolbar & hub","Gboard Toolbar (idle icons)","patch_gboard_toolbar","1","nothing typed = emoji/clipboard/settings/voice icons like gboard now. start typing and suggestions take the strip"},
+ {"Prediction & dictionary","Personal Dictionary Shortcuts","patch_personal_shortcuts","1","add a word + shortcut in your dictionary below: omw expands to on my way on space, like gboard personal dictionary"},
  {"Toolbar & hub","One-Button Hub Toolbar","patch_hub_toolbar","1","one ✦ button opens clips, emoji, snippets, tools and settings. off = pinned toolbar buttons"},
  {"Toolbar & hub","Second Toolbar Row","patch_second_toolbar","0","edit row just stays there"},
  {"Toolbar & hub","Toolbar Icon Count","patch_toolbar_count","1","how many toolbar icons, slider in its options"},
@@ -1839,6 +1841,19 @@ public class MainActivity extends Activity{
    }
   }
   root.addView(dwc);
+  // personal dictionary shortcuts (gboard word storage): shortcut -> phrase
+  LinearLayout psc=card(col);psc.addView(eyebrow("personal shortcuts",col));
+  psc.addView(body("shortcut expands on space, no semicolon: omw = on my way. one per line, shortcut=phrase.",col));
+  EditText ps=new EditText(this);ps.setText(Prefs.sp(this).getString("personalShortcuts",""));
+  ps.setHint("omw=on my way");ps.setHintTextColor(col[4]);ps.setTextColor(col[3]);
+  ps.setTextSize(14);ps.setBackground(glass(col[2],0x22FFFFFF,16));
+  ps.setPadding(dp(14),dp(12),dp(14),dp(12));ps.setMinLines(2);psc.addView(ps);
+  psc.addView(primary("save shortcuts",col,v->{
+   java.util.Map<String,String> mm=TypingTools.parseShortcuts(ps.getText().toString());
+   Prefs.sp(this).edit().putString("personalShortcuts",
+    TypingTools.serializeShortcuts(mm)).apply();
+   toast(mm.size()+" shortcut(s) saved");build();}));
+  root.addView(psc);
   // saved emails: frequent addresses learned in normal text fields
   // only. list with counts, tap to delete, clear all.
   LinearLayout em=card(col);em.addView(eyebrow("saved emails",col));

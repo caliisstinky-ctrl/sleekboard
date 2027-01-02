@@ -64,7 +64,7 @@ public class SleekImeService extends InputMethodService {
     KbView view;
     LinearLayout rootView, inlineRow;
     HorizontalScrollView inlineScroll;
-    String prevWord = "", lastCorrected = null, lastOriginal = null, suppressWord = null, lastEnding = " ";
+    String prevWord = "", prevPrevWord = "", lastCorrected = null, lastOriginal = null, suppressWord = null, lastEnding = " ";
     boolean sentenceStart = true;
     // quick paste: most recent copy, offered as a chip in the top bar
     String quickPasteText = null, lastSeenClip = null, quickPasteDismissed = null;
@@ -1391,7 +1391,14 @@ public class SleekImeService extends InputMethodService {
         EXPAND_ALT.put("sorta","sort of"); EXPAND_ALT.put("yeah","yes");
         EXPAND_ALT.put("yep","yes"); EXPAND_ALT.put("nah","no");
     }
+    java.util.Map<String,String> personalShortcuts() {
+        return TypingTools.parseShortcuts(
+            Prefs.sp(this).getString("personalShortcuts", ""));
+    }
     String expansionFor(String lw) {
+        String mine = flag("patch_personal_shortcuts", true)
+            ? personalShortcuts().get(lw) : null;
+        if (mine != null) return mine; // your dictionary shortcut
         if (!flag("patch_expand", true)) return null;
         return EXPAND.get(lw); // i / ure only; slang is offer-only
     }
@@ -1626,6 +1633,43 @@ public class SleekImeService extends InputMethodService {
         }
         return out;
     }
+    void recordTrigram(String a, String b, String next) {
+        if (!flag("patch_prediction", true) || learningBlocked()) return;
+        if (a == null || b == null || next == null || a.isEmpty() || b.isEmpty()) return;
+        a=a.toLowerCase(); b=b.toLowerCase(); next=next.toLowerCase();
+        if (!TypingTools.isWordChars(a)||!TypingTools.isWordChars(b)
+            ||!TypingTools.isWordChars(next)) return;
+        java.util.Map<String,Integer> m = new java.util.HashMap<>();
+        String raw = Prefs.sp(this).getString("trigrams", "");
+        if (raw != null && !raw.isEmpty()) for (String e : raw.split(",")) {
+            int i = e.lastIndexOf(':');
+            if (i > 0) try { m.put(e.substring(0,i), Integer.parseInt(e.substring(i+1))); }
+            catch (Exception ignored) {}
+        }
+        String key = a + ">" + b + ">" + next;
+        m.put(key, Math.min(99, (m.containsKey(key)?m.get(key):0)+1));
+        if (m.size() > 400) { String worst=null; int min=Integer.MAX_VALUE;
+            for (java.util.Map.Entry<String,Integer> e:m.entrySet())
+                if (e.getValue()<min){min=e.getValue();worst=e.getKey();}
+            if (worst!=null) m.remove(worst); }
+        StringBuilder sb=new StringBuilder();
+        for (java.util.Map.Entry<String,Integer> e:m.entrySet()){
+            if(sb.length()>0)sb.append(',');sb.append(e.getKey()).append(':').append(e.getValue());}
+        Prefs.sp(this).edit().putString("trigrams", sb.toString()).apply();
+    }
+    java.util.List<String> learnedTrigramNext() {
+        java.util.Map<String,Integer> m = new java.util.HashMap<>();
+        String raw = Prefs.sp(this).getString("trigrams", "");
+        if (raw != null && !raw.isEmpty()) for (String e : raw.split(",")) {
+            int i = e.lastIndexOf(':');
+            if (i > 0) try { m.put(e.substring(0,i), Integer.parseInt(e.substring(i+1))); }
+            catch (Exception ignored) {}
+        }
+        java.util.List<String> out = new ArrayList<>();
+        for (String w : TypingTools.topNext(m, prevPrevWord + ">" + prevWord, 3))
+            if (!suspectLearned(w)) out.add(w);
+        return out;
+    }
     String applyCase(String corrected, String originalTyped, boolean wasShift) {
         // Case comes from how the word was actually typed (checked by the
         // caller against the field), not from shift state at the space tap.
@@ -1674,9 +1718,10 @@ public class SleekImeService extends InputMethodService {
         String prevBefore = prevWord;
         if (fixed == null) {
             final String lw2 = w, pb2 = prevBefore;
-            deferLearn(() -> { learnWord(lw2); recordBigram(pb2, lw2); });
+            final String pp2 = prevPrevWord;
+            deferLearn(() -> { learnWord(lw2); recordBigram(pb2, lw2); recordTrigram(pp2, pb2, lw2); });
             if (w.equals(suppressWord)) suppressWord = null;
-            prevWord = w; wordEdits=0;
+            prevPrevWord = prevBefore; prevWord = w; wordEdits=0;
             return false;
         }
         String typed = w;
@@ -1699,8 +1744,9 @@ public class SleekImeService extends InputMethodService {
         lastOriginal = w; lastCorrected = out; lastEnding = ending;
         String[] outParts = out.toLowerCase().split(" ");
         final String pb3 = prevBefore, op0 = outParts[0];
-        deferLearn(() -> recordBigram(pb3, op0));
-        prevWord = outParts[outParts.length - 1];
+        final String pp3 = prevPrevWord;
+        deferLearn(() -> { recordBigram(pb3, op0); recordTrigram(pp3, pb3, op0); });
+        prevPrevWord = prevBefore; prevWord = outParts[outParts.length - 1];
         currentWord = ""; wordEdits=0;
         suppressWord = null;
         sentenceStart = ending.equals(".") || ending.equals("!") || ending.equals("?");
@@ -1925,6 +1971,8 @@ public class SleekImeService extends InputMethodService {
                     for (String w : new String[]{"I", "The", "Thanks"})
                         if (out.size() < suggCount()) out.add(w);
                 } else {
+                    for (String w : learnedTrigramNext())
+                        if (!out.contains(w) && out.size() < suggCount()) out.add(w);
                     for (String w : learnedNext(prevWord))
                         if (!out.contains(w) && out.size() < suggCount()) out.add(w);
                     String[] next = NEXT_WORD.get(prevWord);
@@ -2104,8 +2152,9 @@ public class SleekImeService extends InputMethodService {
         // it, or dictionary words picked from the strip never stick.
         final String picked = pw[pw.length - 1];
         deferLearn(() -> learnWord(picked));
-        recordBigram(prevBefore, pw[0]);
+        recordBigram(prevBefore, pw[0]); recordTrigram(prevPrevWord, prevBefore, pw[0]);
         if (pw.length > 1) recordBigram(pw[0], pw[1]);
+        prevPrevWord = pw.length > 1 ? pw[pw.length-2] : prevBefore;
         prevWord = pw[pw.length - 1];
         currentWord = ""; wordEdits=0;
         sentenceStart = false;
@@ -2301,6 +2350,7 @@ public class SleekImeService extends InputMethodService {
         List<Key> sideBar = new ArrayList<>(); // Arcade Deck rail
         List<Key> toolbar3 = new ArrayList<>(); // 3-row preset strips
         boolean toolbarExpanded = false;
+        boolean toolbarIdleShown = false;
         int toolbarPage = 0, emojiCat = 0;
         // ---- hub panel state (v0.15.4) ----
         int hubTab = 0, hubPage = 0;
@@ -3034,13 +3084,28 @@ public class SleekImeService extends InputMethodService {
                 // pills, voice key, hide. Menu opens the hub panel
                 // (clips, emoji, snippets, tools). Original layout
                 // code, Sleek colors; no Google assets.
-                toolbar.add(new Key(mode == MODE_HUB ? "✕" : "✦", "hub"));
-                if (incognito()) toolbar.add(new Key("◐", "incognito"));
-                for (int si = 0; si < suggCount(); si++)
-                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
-                if (flag("patch_voice", true))
-                    toolbar.add(new Key("◉", "mic"));
-                toolbar.add(new Key("⌄", "hide"));
+                // Current Gboard behavior: idle = icon toolbar
+                // (emoji/clipboard/settings/voice), typing = the
+                // suggestion strip replaces it. Original glyphs.
+                toolbarIdleShown = currentWord.isEmpty() && mode == MODE_ALPHA
+                        && flag("patch_gboard_toolbar", true);
+                if (toolbarIdleShown) {
+                    toolbar.add(new Key("✦", "hub"));
+                    if (flag("patch_emoji", true)) toolbar.add(new Key("☺", "emoji"));
+                    if (flag("patch_clip_toolbar", true)) toolbar.add(new Key("▭", "clip"));
+                    toolbar.add(new Key("⚙", "settings"));
+                    if (incognito()) toolbar.add(new Key("◐", "incognito"));
+                    if (flag("patch_voice", true)) toolbar.add(new Key("◉", "mic"));
+                    toolbar.add(new Key("⌄", "hide"));
+                } else {
+                    toolbar.add(new Key(mode == MODE_HUB ? "✕" : "✦", "hub"));
+                    if (incognito()) toolbar.add(new Key("◐", "incognito"));
+                    for (int si = 0; si < suggCount(); si++)
+                        toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                    if (flag("patch_voice", true))
+                        toolbar.add(new Key("◉", "mic"));
+                    toolbar.add(new Key("⌄", "hide"));
+                }
             } else if (hubToolbar() || hubEditing()) {
                 // One-button hub: hub + suggestion pills +
                 // hide. Quick paste rides the pills, autofill chips
@@ -4155,6 +4220,11 @@ public class SleekImeService extends InputMethodService {
                     && !toolbar2.isEmpty() ? 40 : 0);
         }
         void invalidateToolbar() {
+            // Idle icon toolbar <-> typing suggestion strip swap.
+            boolean idle = currentWord.isEmpty() && mode == MODE_ALPHA
+                && gboardToolbar() && flag("patch_gboard_toolbar", true)
+                && Prefs.designPreset(getContext()) == DesignTools.CLASSIC;
+            if (idle != toolbarIdleShown) { build(); requestLayout(); }
             if (toolbar.isEmpty()) { invalidate(); return; }
             invRect.set(0, 0, getWidth(),
                 (int) dp(toolbarInvalidateDp()));
