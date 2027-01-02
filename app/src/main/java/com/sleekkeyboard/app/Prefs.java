@@ -26,6 +26,20 @@ public class Prefs {
  public static boolean b(Context c,String k,boolean d){try{return sp(c).getBoolean(k,d);}catch(Throwable e){return d;}}
  public static int i(Context c,String k,int d){try{return sp(c).getInt(k,d);}catch(Throwable e){return d;}}
  public static int theme(Context c){int t=i(c,"theme",0);return t<0||t>=THEME_NAMES.length?0:t;}
+ // Design preset (v0.20.0): Type Lab fresh, Classic on upgrade.
+ // Written once on first read: an install with anything already
+ // saved keeps its exact old look; a brand-new install (empty
+ // prefs) starts on Cali's Type Lab pick. Nothing else is touched.
+ public static int designPreset(Context c){
+  try{
+   SharedPreferences sp=sp(c);
+   if(sp.contains("designPreset"))
+    return DesignTools.clamp(sp.getInt("designPreset",DesignTools.TYPE_LAB));
+   int d=DesignTools.defaultPreset(!sp.getAll().isEmpty());
+   sp.edit().putInt("designPreset",d).apply();
+   return d;
+  }catch(Throwable e){return DesignTools.TYPE_LAB;}
+ }
  public static int heightPct(Context c){return i(c,"height",86);}
  public static int keyText(Context c){return i(c,"keyText",94);}
  public static int gap(Context c){return i(c,"gap",3);}
@@ -88,6 +102,13 @@ public class Prefs {
   return idx>=0&&idx<customThemes(c).size();
  }
  public static String themeName(Context c){
+  int dp=designPreset(c);
+  if(dp!=DesignTools.CLASSIC)return DesignTools.NAMES[dp];
+  if(customThemeActive(c))return customThemes(c).get(i(c,"customThemeIndex",0)).name+" (imported)";
+  return THEME_NAMES[theme(c)];
+ }
+ // Simple-theme name underneath a full preset (Classic wears it).
+ public static String simpleThemeName(Context c){
   if(customThemeActive(c))return customThemes(c).get(i(c,"customThemeIndex",0)).name+" (imported)";
   return THEME_NAMES[theme(c)];
  }
@@ -163,15 +184,39 @@ public class Prefs {
  private static int[] colorsCache=null;
  private static String colorsCacheKey=null;
  public static void invalidateColors(){colorsCache=null;colorsCacheKey=null;}
+ // Theme-maker palette, live from the maker controls.
+ public static int[] makerColors(Context c){
+  int bg=i(c,"makerBg",DesignTools.MAKER_DEF_BG);
+  int key=i(c,"makerKey",DesignTools.MAKER_DEF_KEY);
+  int acc=i(c,"makerAccent",DesignTools.MAKER_DEF_ACCENT);
+  return new int[]{bg,key,AppearanceTools.shade(key,.22f),
+   0xFFF7F4FF,AppearanceTools.blendOver(0xFFFFFFFF,bg,110),acc};
+ }
  public static int[] colors(Context c){
-  String key=theme(c)+"|"+b(c,"patch_mech",true)+"|"+i(c,"mechPalette",-1)
+  String key=designPreset(c)+"|"+theme(c)+"|"+b(c,"patch_mech",true)+"|"+i(c,"mechPalette",-1)
    +"|"+i(c,"mechMode",0)+"|"+i(c,"mechPoints",0)+"|"+b(c,"customThemeActive",false)+"|"+i(c,"customThemeIndex",-1)
    +"|"+b(c,"patch_monet",false)+"|"+b(c,"patch_custom_accent",false)
    +"|"+i(c,"customAccent",0)+"|"+b(c,"patch_amoled",false)
    +"|"+b(c,"patch_frosted",false)+"|"+i(c,"transparency",70)
+   +"|"+i(c,"makerBg",0)+"|"+i(c,"makerKey",0)+"|"+i(c,"makerAccent",0)
    +"|"+sp(c).getString("customThemes","").length();
   if(colorsCache!=null&&key.equals(colorsCacheKey))return colorsCache;
   int[] out;
+  int dp=designPreset(c);
+  if(dp==DesignTools.CUSTOM){
+   out=makerColors(c);
+   colorsCache=out;colorsCacheKey=key;
+   return out;
+  }
+  if(dp!=DesignTools.CLASSIC){
+   // Full preset owns the palette exactly as picked; a custom
+   // accent the user turned on still rides on top, visibly.
+   out=DesignTools.palette(dp).clone();
+   if(b(c,"patch_custom_accent",false)&&i(c,"customAccent",0)!=0)
+    out[5]=i(c,"customAccent",0);
+   colorsCache=out;colorsCacheKey=key;
+   return out;
+  }
   int mechPal=i(c,"mechPalette",-1);
   if(b(c,"patch_mech",true)&&mechPal>=0){
    int mode=Math.max(0,Math.min(2,i(c,"mechMode",0)));

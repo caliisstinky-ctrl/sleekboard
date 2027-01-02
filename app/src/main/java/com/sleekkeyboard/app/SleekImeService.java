@@ -159,6 +159,9 @@ public class SleekImeService extends InputMethodService {
 
     @Override public void onCreate() {
         super.onCreate();
+        // Design preset migration first, before anything can write
+        // a pref: fresh install = Type Lab, upgrade = Classic.
+        Prefs.designPreset(this);
         Prefs.preloadTypeface(this);
         TypingTools.Diag.enabled = Prefs.b(this, "dev_typing_debug", false)
             || Prefs.b(this, "dev_frame_stats", false);
@@ -2280,6 +2283,7 @@ public class SleekImeService extends InputMethodService {
     static class Key {
         String label, sub, id, data; float w = 1f; RectF rect = new RectF();
         String upperLabel = null; int suggIdx = -2;
+        int row = -1; // row index for per-row preset styling
         // Cached label fit: measureText loop ran per key per frame.
         String fitLabel = null; float fitSize = -1, fitWidth = -1;
         String fitOut = null; float fitOutSize = -1;
@@ -2294,6 +2298,8 @@ public class SleekImeService extends InputMethodService {
         List<List<Key>> rows = new ArrayList<>();
         List<Key> toolbar = new ArrayList<>();
         List<Key> toolbar2 = new ArrayList<>();
+        List<Key> sideBar = new ArrayList<>(); // Arcade Deck rail
+        List<Key> toolbar3 = new ArrayList<>(); // 3-row preset strips
         boolean toolbarExpanded = false;
         int toolbarPage = 0, emojiCat = 0;
         // ---- hub panel state (v0.15.4) ----
@@ -2403,6 +2409,17 @@ public class SleekImeService extends InputMethodService {
         boolean cfgGlide = true;
         boolean cfgPartial = true, cfgMultiAnim = true;
         int cfgBorderWidth = 1, cfgSpaceMode = 0, cfgSpacePreset = 0;
+        int cfgDesign = DesignTools.CLASSIC;
+        boolean cfgDesignAnim = true;
+        int cfgDesignSpeed = 100, cfgDesignIntensity = 100;
+        boolean cfg3dPress = true;
+        int cfgPressIntensity = 100;
+        int cfgMakerShape = DesignTools.MAKER_DEF_SHAPE;
+        int cfgMakerAnim = DesignTools.MAKER_DEF_ANIM;
+        int cfgMakerFont = DesignTools.MAKER_DEF_FONT;
+        int cfgMakerGap = DesignTools.MAKER_DEF_GAP;
+        int cfgMakerRadius = DesignTools.MAKER_DEF_RADIUS;
+        int cfgMakerGlow = DesignTools.MAKER_DEF_GLOW;
         int cfgSpaceColorMode = 0, cfgSpaceColor = 0xFFFF5CA8;
         int cfgSpaceOpacity = 100, cfgSpaceSize = 100, cfgEmojiSize = 100;
         int cfgKeyText = 94, cfgGap = 3, cfgCorner = 10, cfgGlow = 30;
@@ -2420,6 +2437,28 @@ public class SleekImeService extends InputMethodService {
             if (!cfgDirty) return;
             cfgDirty = false;
             Context c = getContext();
+            cfgDesign = Prefs.designPreset(c);
+            cfgDesignAnim = flag("patch_design_anim", true);
+            cfgDesignSpeed = DesignTools.clampSpeed(
+                Prefs.i(c, "designAnimSpeed", 100));
+            cfgDesignIntensity = DesignTools.clampIntensity(
+                Prefs.i(c, "designAnimIntensity", 100));
+            cfg3dPress = flag("patch_3d_press", true);
+            cfgPressIntensity = DesignTools.clampPressIntensity(
+                Prefs.i(c, "press3dIntensity", 100));
+            cfgMakerShape = DesignTools.clampMakerShape(
+                Prefs.i(c, "makerShape", DesignTools.MAKER_DEF_SHAPE));
+            cfgMakerAnim = DesignTools.clampMakerBg(
+                Prefs.i(c, "makerAnim", DesignTools.MAKER_DEF_ANIM));
+            cfgMakerFont = DesignTools.clampMakerFont(
+                Prefs.i(c, "makerFont", DesignTools.MAKER_DEF_FONT));
+            cfgMakerGap = Math.max(0, Math.min(12,
+                Prefs.i(c, "makerGap", DesignTools.MAKER_DEF_GAP)));
+            cfgMakerRadius = Math.max(0, Math.min(24,
+                Prefs.i(c, "makerRadius",
+                    DesignTools.MAKER_DEF_RADIUS)));
+            cfgMakerGlow = Math.max(0, Math.min(100,
+                Prefs.i(c, "makerGlow", DesignTools.MAKER_DEF_GLOW)));
             cfgStyle = Math.max(0, Math.min(22, Prefs.i(c, "animStyle", 0)));
             cfgAnimOn = flag("patch_key_anim", true) && cfgStyle != 12;
             cfgAnimToolbar = flag("patch_anim_toolbar", true);
@@ -2542,7 +2581,8 @@ public class SleekImeService extends InputMethodService {
             if (k == null) return;
             snapshotAnimConfig(null);
             if (!cfgAnimOn) return;
-            boolean isTb = toolbar.contains(k) || toolbar2.contains(k);
+            boolean isTb = toolbar.contains(k) || toolbar2.contains(k)
+                || toolbar3.contains(k) || sideBar.contains(k);
             if (isTb && !cfgAnimToolbar) return;
             animStep++;
             if (!cfgMultiAnim) anims.clear();
@@ -2700,6 +2740,43 @@ public class SleekImeService extends InputMethodService {
             rgbTickerOn = true;
             handler.postDelayed(rgbTicker, 33);
         }
+        // ---- design preset strip/background ticker ----
+        // Banner/strip/footer only: partial-invalidates the
+        // suggestion strip and the footer strip, never the key
+        // rows, so typing never competes with the marquee/wave/
+        // grid. Stopped on hide/detach via cancelTransientState.
+        boolean designTickerOn = false;
+        final Runnable designTicker = new Runnable() {
+            public void run() {
+                designTickerOn = false;
+                if (!isShown()) return;
+                snapshotAnimConfig(null);
+                if (!DesignTools.animRunning(cfgDesignAnim,
+                        cfgDesignIntensity, cfgDesign)) return;
+                invRect.set(0, 0, getWidth(),
+                    (int) dp(DesignTools.toolbarDp(cfgDesign)) + 2);
+                invalidate(invRect);
+                invRect.set(0, getHeight()
+                        - (int) dp(DesignTools.footerDp(cfgDesign))
+                        - (int) effectiveBottomPadPx() - 2,
+                    getWidth(), getHeight());
+                invalidate(invRect);
+                designTickerOn = true;
+                handler.postDelayed(this, 66);
+            }
+        };
+        void kickDesignTicker() {
+            if (designTickerOn || !isShown()) return;
+            snapshotAnimConfig(null);
+            if (!DesignTools.animRunning(cfgDesignAnim,
+                    cfgDesignIntensity, cfgDesign)) return;
+            designTickerOn = true;
+            handler.postDelayed(designTicker, 66);
+        }
+        void stopDesignTicker() {
+            handler.removeCallbacks(designTicker);
+            designTickerOn = false;
+        }
         // ---- animated spacebar preset ticker ----
         // One slow frame cycle, partial invalidate of the spacebar
         // rect only, stopped on hide/detach (cancelTransientState).
@@ -2746,6 +2823,7 @@ public class SleekImeService extends InputMethodService {
                 spacePreset(), elapsed, animated);
         }
         void cancelTransientState() {
+            stopDesignTicker();
             stopSpaceTicker();
             cancelTimers();
             pressed = null; downKey = null;
@@ -2912,11 +2990,18 @@ public class SleekImeService extends InputMethodService {
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
             int w = MeasureSpec.getSize(wSpec);
-            float base = (Prefs.numberRow(getContext()) && (mode == MODE_ALPHA || mode == MODE_HUB) ? 300 : 262) + (mode==MODE_ALPHA&&flag("patch_second_toolbar",false)?38:0)+(mode==MODE_ALPHA&&flag("patch_full_row",false)?38:0)+(mode==MODE_EMOJI&&flag("patch_favemoji",true)?38:0)+(mode==MODE_SYM2&&flag("patch_custom_symbols",true)?38:0); if(flag("patch_accessibility",false))base*=1.12f;
+            int design = Prefs.designPreset(getContext());
+            boolean numRow = (Prefs.numberRow(getContext())
+                    || DesignTools.forcesNumberRow(design))
+                && (mode == MODE_ALPHA || mode == MODE_HUB);
+            float base = (numRow ? 300 : 262) + (mode==MODE_ALPHA&&flag("patch_second_toolbar",false)?38:0)+(mode==MODE_ALPHA&&flag("patch_full_row",false)?38:0)+(mode==MODE_EMOJI&&flag("patch_favemoji",true)?38:0)+(mode==MODE_SYM2&&flag("patch_custom_symbols",true)?38:0); if(flag("patch_accessibility",false))base*=1.12f;
             float hpct = flag("patch_custom_height",true) ? Prefs.heightPct(getContext()) : 86;
             boolean landscape = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
             if (landscape && flag("patch_land_height",true)) hpct = Prefs.i(getContext(), "landHeight", 70);
-            int h = (int) (dp(base * hpct / 100f) + dp(44) + (toolbarExpanded && flag("patch_toolbar_menu",true) ? dp(40) : 0) + effectiveBottomPadPx());
+            int h = (int) (dp(base * hpct / 100f)
+                + dp(DesignTools.toolbarDp(design))
+                + dp(DesignTools.footerDp(design))
+                + (design == DesignTools.CLASSIC && toolbarExpanded && flag("patch_toolbar_menu",true) ? dp(40) : 0) + effectiveBottomPadPx());
             setMeasuredDimension(w, h);
         }
 
@@ -2939,7 +3024,12 @@ public class SleekImeService extends InputMethodService {
             rows = new ArrayList<>();
             toolbar = new ArrayList<>();
             toolbar2 = new ArrayList<>();
-            if (gboardToolbar() && !hubEditing()) {
+            sideBar = new ArrayList<>();
+            toolbar3 = new ArrayList<>();
+            int design = Prefs.designPreset(getContext());
+            if (design != DesignTools.CLASSIC && !hubEditing()) {
+                buildDesignToolbar(design);
+            } else if (gboardToolbar() && !hubEditing()) {
                 // Gboard-style strip (default): menu, three suggestion
                 // pills, voice key, hide. Menu opens the hub panel
                 // (clips, emoji, snippets, tools). Original layout
@@ -3036,7 +3126,10 @@ public class SleekImeService extends InputMethodService {
                     List<Key> er=new ArrayList<>();er.add(new Key("All","edit:all"));er.add(new Key("Copy","edit:copy"));er.add(new Key("Cut","edit:cut"));er.add(new Key("Paste","edit:paste"));er.add(new Key("◀","cursor:-1"));er.add(new Key("▶","cursor:1"));er.add(new Key("⌦","fwddel"));rows.add(er);}
                 if(flag("patch_full_row",false)){
                     List<Key> fr=new ArrayList<>();fr.add(new Key("Esc","key:esc"));fr.add(new Key("Tab","char:\t"));fr.add(new Key("Ctrl","none"));fr.add(new Key("◀","cursor:-1"));fr.add(new Key("▲","cursor:up"));fr.add(new Key("▼","cursor:down"));fr.add(new Key("▶","cursor:1"));rows.add(fr);}
-                if (Prefs.numberRow(getContext())) rows.add(row("1234567890", null));
+                if (Prefs.numberRow(getContext())
+                        || DesignTools.forcesNumberRow(
+                            Prefs.designPreset(getContext())))
+                    rows.add(row("1234567890", null));
                 String[][] layouts = {{"qwertyuiop","asdfghjkl","zxcvbnm"},
                     {"qwertzuiop","asdfghjkl","yxcvbnm"},
                     {"azertyuiop","qsdfghjklm","wxcvbn"},
@@ -3572,7 +3665,167 @@ public class SleekImeService extends InputMethodService {
                     hubKey("⚙ all settings", "settings", 1f)));
         }
 
+        // Suggestion strip exactly as each concept draws it.
+        // Text adapted to the real actions: suggestions in the
+        // middle, emoji / clipboard / voice / settings where the
+        // concept puts its icons. The hub (clips, emoji, snippets,
+        // themes, settings) opens from the brand/gear key.
+        void buildDesignToolbar(int design) {
+            String hubLabel = mode == MODE_HUB ? "✕ SleekBoard"
+                : "✦ SleekBoard";
+            switch (design) {
+            case DesignTools.TYPE_LAB:
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                if (incognito()) toolbar.add(new Key("◐", "incognito"));
+                toolbar.add(new Key("☺", "emoji", 0.9f));
+                toolbar.add(new Key(mode == MODE_HUB ? "✕" : "⚙",
+                    "hub", 0.9f));
+                break;
+            case DesignTools.CRYSTAL_CAPS:
+            case DesignTools.CUSTOM:
+                toolbar.add(new Key(hubLabel, "hub", 2.0f));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.0f));
+                if (incognito()) toolbar.add(new Key("◐", "incognito"));
+                toolbar.add(new Key("☺", "emoji", 0.9f));
+                toolbar.add(new Key("⚙", "settings", 0.9f));
+                break;
+            case DesignTools.ARCADE_DECK:
+                toolbar.add(new Key(hubLabel, "hub", 2.0f));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.0f));
+                if (incognito()) toolbar.add(new Key("◐", "incognito"));
+                toolbar.add(new Key("◉", "mic", 0.9f));
+                if (mode == MODE_ALPHA) {
+                    sideBar.add(new Key("☺", "emoji"));
+                    sideBar.add(new Key("▭", "clip"));
+                    sideBar.add(new Key("◉", "mic"));
+                    sideBar.add(new Key("⚙", "settings"));
+                }
+                break;
+            case DesignTools.SLEEK_GLASS:
+                // Suggestion pills, then the icon row.
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                toolbar.add(new Key("⌄", "hide", 0.9f));
+                toolbar2.add(new Key("▭", "clip"));
+                toolbar2.add(new Key("☺", "emoji"));
+                toolbar2.add(new Key("🌐", "globe"));
+                toolbar2.add(new Key("◉", "mic"));
+                toolbar2.add(new Key("⚙", "settings"));
+                toolbar2.add(new Key(mode == MODE_HUB ? "✕" : "✦",
+                    "hub"));
+                break;
+            case DesignTools.NEON_OUTLINE:
+                // Suggestion text, then GIF/Clipboard/Themes chips.
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                toolbar.add(new Key("⌄", "hide", 0.9f));
+                toolbar2.add(new Key("▦ GIF", "emoji", 1.4f));
+                toolbar2.add(new Key("▭ Clipboard", "clip", 2.0f));
+                toolbar2.add(new Key("◐ Themes", "themes", 1.8f));
+                toolbar2.add(new Key("◉", "mic", 0.9f));
+                toolbar2.add(new Key("⚙", "settings", 0.9f));
+                break;
+            case DesignTools.MONO_MINIMAL:
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar.add(new Key("", "sugg:" + si, 2.2f));
+                toolbar.add(new Key("⤢", "hide", 0.9f));
+                toolbar2.add(new Key("▭", "clip"));
+                toolbar2.add(new Key("☺", "emoji"));
+                toolbar2.add(new Key("◉", "mic"));
+                toolbar2.add(new Key("⚙", "settings"));
+                break;
+            case DesignTools.STUDIO:
+                // Gradient toolbar pill, then suggestion text.
+                toolbar.add(new Key("▭", "clip"));
+                toolbar.add(new Key("◐", "themes"));
+                toolbar.add(new Key("☺", "emoji"));
+                toolbar.add(new Key("(^_^)", "kaomoji"));
+                toolbar.add(new Key("◉", "mic"));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar2.add(new Key("", "sugg:" + si, 2.2f));
+                break;
+            case DesignTools.CLEAN:
+                // Cyan icon chips, recent row, suggestion text.
+                toolbar.add(new Key("☺", "emoji"));
+                toolbar.add(new Key("▭", "clip"));
+                toolbar.add(new Key("GIF", "emoji"));
+                toolbar.add(new Key("🌐", "globe"));
+                toolbar.add(new Key("◉", "mic"));
+                toolbar2.add(new Key("Recent", "none", 1.3f));
+                String[] fav = Prefs.sp(getContext()).getString(
+                    "favEmoji", "😀 ❤️ 👍").split(" ");
+                for (int i = 0; i < Math.min(3, fav.length); i++)
+                    if (!fav[i].isEmpty())
+                        toolbar2.add(new Key(fav[i],
+                            "char:" + fav[i], 0.9f));
+                toolbar2.add(new Key("▭ Copy", "clip", 1.5f));
+                toolbar2.add(new Key("Clear", "clipclear", 1.2f));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar3.add(new Key("", "sugg:" + si, 2.2f));
+                break;
+            case DesignTools.NEON_KEYS:
+                // Neon icon circles, then suggestion text.
+                toolbar.add(new Key("☺", "emoji"));
+                toolbar.add(new Key("▭", "clip"));
+                toolbar.add(new Key("Aa", "themes"));
+                toolbar.add(new Key("🌐", "globe"));
+                toolbar.add(new Key("◉", "mic"));
+                for (int si = 0; si < suggCount(); si++)
+                    toolbar2.add(new Key("", "sugg:" + si, 2.2f));
+                break;
+            default:
+                break;
+            }
+            if (incognito() && design != DesignTools.TYPE_LAB
+                    && design != DesignTools.CRYSTAL_CAPS
+                    && design != DesignTools.CUSTOM
+                    && design != DesignTools.ARCADE_DECK)
+                toolbar.add(new Key("◐", "incognito", 0.8f));
+        }
+
         List<Key> bottomRow(String leftLabel, String leftId) {
+            int design = Prefs.designPreset(getContext());
+            if (design != DesignTools.CLASSIC
+                    && leftId.equals("sym") && mode == MODE_ALPHA) {
+                // Bottom row exactly as each concept draws it.
+                List<Key> b = new ArrayList<>();
+                float spaceW = 4.6f * Math.max(70, Math.min(140,
+                    Prefs.i(getContext(), "spaceWidth", 100))) / 100f;
+                if (design == DesignTools.TYPE_LAB) {
+                    b.add(new Key("?123", "sym", 1.6f));
+                    b.add(new Key("space", "space", spaceW + 0.6f));
+                    b.add(new Key(",", "char:,", 0.9f));
+                    b.add(new Key("↔", "enter", 1.6f));
+                } else if (design == DesignTools.CRYSTAL_CAPS) {
+                    b.add(new Key("?123", "sym", 1.9f));
+                    b.add(new Key("space", "space", spaceW));
+                    b.add(new Key(".", "char:.", 0.9f));
+                    b.add(new Key("➤", "enter", 1.4f));
+                } else if (design == DesignTools.ARCADE_DECK) {
+                    b.add(new Key("?123", "sym", 1.6f));
+                    b.add(new Key(",", "char:,", 0.8f));
+                    b.add(new Key("space", "space", spaceW - 0.2f));
+                    b.add(new Key(".", "char:.", 0.9f));
+                    b.add(new Key("➤", "enter", 1.5f));
+                } else if (design == DesignTools.STUDIO
+                        || design == DesignTools.CLEAN
+                        || design == DesignTools.NEON_KEYS) {
+                    b.add(new Key("?123", "sym", 1.6f));
+                    b.add(new Key("space", "space", spaceW + 0.4f));
+                    b.add(new Key(".", "char:.", 0.9f));
+                    b.add(new Key("⏎", "enter", 1.5f));
+                } else { // Sleek Glass / Neon Outline / Mono / My Theme
+                    b.add(new Key("?123", "sym", 1.6f));
+                    b.add(new Key(",", "char:,", 0.9f));
+                    b.add(new Key("space", "space", spaceW));
+                    b.add(new Key(".", "char:.", 0.9f));
+                    b.add(new Key("⏎", "enter", 1.5f));
+                }
+                return b;
+            }
             List<Key> b = new ArrayList<>();
             b.add(new Key(leftLabel, leftId, 1.6f));
             if (flag("patch_globe",false) && mode == MODE_ALPHA) b.add(new Key("🌐", "globe", 0.9f));
@@ -3604,7 +3857,14 @@ public class SleekImeService extends InputMethodService {
                     return Character.toUpperCase(w.charAt(0)) + w.substring(1);
                 return w;
             }
-            if (k.id.equals("space")) return spaceDisplayLabel();
+            if (k.id.equals("space")) {
+                // Concept spacebars read "space"; a custom spacebar
+                // mode/text the user set still wins.
+                if (Prefs.designPreset(getContext())
+                        != DesignTools.CLASSIC && cfgSpaceMode == 0
+                        && cfgSpaceLogo) return "space";
+                return spaceDisplayLabel();
+            }
             if (mode == MODE_ALPHA && k.id.startsWith("char:") && k.label.length() == 1
                     && Character.isLetter(k.label.charAt(0))) {
                 if (shift || caps || cfgUpperLabels) {
@@ -3642,17 +3902,22 @@ public class SleekImeService extends InputMethodService {
                     col[1], frameLightCap ? 10 : 22);
             }
             kickRgbTicker();
+            kickDesignTicker();
             boolean devStats = cfgDevStats;
             boolean devSafe = cfgDevSafe;
             if (devSafe) cfgAnimOn = false;
             android.graphics.Typeface tf = Prefs.typeface(getContext(), false);
             if (p.getTypeface() != tf) p.setTypeface(tf);
             canvas.drawColor(col[0]);
-            float gap = dp(cfgGap);
-            float corner = dp(cfgKeyShape ? cfgCorner : 4);
-            float glow = cfgGlow / 100f;
+            float gap = dp(cfgDesign == DesignTools.CUSTOM
+                ? cfgMakerGap : cfgGap);
+            float corner = dp(cfgDesign == DesignTools.CUSTOM
+                ? cfgMakerRadius
+                : cfgKeyShape ? cfgCorner : 4);
+            float glow = (cfgDesign == DesignTools.CUSTOM
+                ? cfgMakerGlow : cfgGlow) / 100f;
             float W = getWidth(), H = getHeight();
-            float toolbarH = dp(44);
+            float toolbarH = dp(DesignTools.toolbarDp(cfgDesign));
             float bottomPad = effectiveBottomPadPx();
             int oh = cfgOneHandOn ? cfgOneHand : 0;
             // Landscape button bar / cutout side reserve; gesture
@@ -3680,7 +3945,7 @@ public class SleekImeService extends InputMethodService {
                 float used = (kbRight - kbLeft) * lw, mid = (kbLeft + kbRight) / 2;
                 kbLeft = mid - used / 2; kbRight = mid + used / 2;
             }
-            if (cfgRoundedPanel) {
+            if (cfgRoundedPanel && cfgDesign == DesignTools.CLASSIC) {
                 p.setStyle(Paint.Style.FILL); p.setColor(col[1]);
                 p.setAlpha(Math.min(90, AppearanceTools.alphaOf(col[1])));
                 scratch.set(kbLeft + dp(2), dp(2), kbRight - dp(2), H - dp(2));
@@ -3695,6 +3960,7 @@ public class SleekImeService extends InputMethodService {
             int sig = (int) W * 31 + (int) H;
             sig = sig * 31 + mode; sig = sig * 31 + rows.size();
             sig = sig * 31 + toolbar.size(); sig = sig * 31 + toolbar2.size();
+            sig = sig * 31 + toolbar3.size();
             sig = sig * 31 + Float.floatToIntBits(gap);
             sig = sig * 31 + Float.floatToIntBits(bottomPad);
             sig = sig * 31 + Float.floatToIntBits(kbLeft);
@@ -3703,27 +3969,69 @@ public class SleekImeService extends InputMethodService {
             sig = sig * 31 + (cfgSplit ? 1 : 0);
             sig = sig * 31 + cfgSplitGap;
             sig = sig * 31 + layoutGen;
+            sig = sig * 31 + cfgDesign;
+            sig = sig * 31 + sideBar.size();
             boolean needLayout = sig != layoutSigInt;
+            float footerH = dp(DesignTools.footerDp(cfgDesign));
+            // Arcade Deck side rail sits beside the key rows; the
+            // suggestion strip keeps the full width, as drawn.
+            float keysRight = sideBar.isEmpty() ? kbRight
+                : kbRight - dp(50);
             if (needLayout) {
                 layoutSigInt = sig;
-                layoutRow(toolbar, kbLeft + gap, gap / 2, kbRight - gap, toolbarH - gap / 2, gap);
-                if (!toolbar2.isEmpty())
-                    layoutRow(toolbar2, kbLeft + gap, toolbarH + gap / 2, kbRight - gap,
+                int[] tbRows = DesignTools.toolbarRowsDp(cfgDesign);
+                float tbY = 0;
+                float tbTop = cfgDesign == DesignTools.TYPE_LAB
+                    ? dp(20) : gap / 2;
+                layoutRow(toolbar, kbLeft + gap, tbTop, kbRight - gap,
+                        dp(tbRows[0]) - gap / 2, gap);
+                tbY = dp(tbRows[0]);
+                if (cfgDesign == DesignTools.CLASSIC) {
+                    if (!toolbar2.isEmpty())
+                        layoutRow(toolbar2, kbLeft + gap,
+                            toolbarH + gap / 2, kbRight - gap,
                             toolbarH + dp(40) - gap / 2, gap);
-                float rowsTop0 = toolbarH + (toolbar2.isEmpty() ? 0 : dp(40));
-                float rowH0 = (H - rowsTop0 - bottomPad) / Math.max(1, rows.size());
+                } else {
+                    if (tbRows.length > 1 && !toolbar2.isEmpty())
+                        layoutRow(toolbar2, kbLeft + gap,
+                            tbY + gap / 2, kbRight - gap,
+                            tbY + dp(tbRows[1]) - gap / 2, gap);
+                    if (tbRows.length > 2 && !toolbar3.isEmpty())
+                        layoutRow(toolbar3, kbLeft + gap,
+                            tbY + dp(tbRows[1]) + gap / 2,
+                            kbRight - gap,
+                            toolbarH - gap / 2, gap);
+                }
+                float rowsTop0 = toolbarH
+                    + (cfgDesign == DesignTools.CLASSIC
+                        && !toolbar2.isEmpty() ? dp(40) : 0);
+                float rowH0 = (H - rowsTop0 - bottomPad - footerH) / Math.max(1, rows.size());
                 for (int r = 0; r < rows.size(); r++) {
                     float y = rowsTop0 + r * rowH0;
                     List<Key> row = rows.get(r);
+                    for (Key k : row) k.row = r;
                     float inset = (mode == MODE_ALPHA && row.size() == 9) ? kbW * 0.045f : gap;
                     if (cfgSplit && mode == MODE_ALPHA && row.size() > 4) {
-                        float mid = (kbLeft + kbRight) / 2;
+                        float mid = (kbLeft + keysRight) / 2;
                         float sg = dp(cfgSplitGap) / 2;
                         int half = row.size() / 2;
                         layoutRow(row.subList(0,half), kbLeft+inset, y+gap/2, mid-sg, y+rowH0-gap/2, gap);
-                        layoutRow(row.subList(half,row.size()), mid+sg, y+gap/2, kbRight-inset, y+rowH0-gap/2, gap);
-                    } else layoutRow(row, kbLeft + inset, y + gap / 2, kbRight - inset,
+                        layoutRow(row.subList(half,row.size()), mid+sg, y+gap/2, keysRight-inset, y+rowH0-gap/2, gap);
+                    } else layoutRow(row, kbLeft + inset, y + gap / 2, keysRight - inset,
                             y + rowH0 - gap / 2, gap);
+                }
+                if (!sideBar.isEmpty()) {
+                    float railTop = rowsTop0 + gap / 2;
+                    float railH = (H - bottomPad - footerH - railTop)
+                        / sideBar.size();
+                    for (int i = 0; i < sideBar.size(); i++) {
+                        Key k = sideBar.get(i);
+                        k.row = i;
+                        k.rect.set(keysRight + dp(5),
+                            railTop + i * railH,
+                            kbRight - gap,
+                            railTop + (i + 1) * railH - gap);
+                    }
                 }
                 // Keep animation cells glued to the (possibly new) bounds.
                 for (Anim a : anims) {
@@ -3732,6 +4040,8 @@ public class SleekImeService extends InputMethodService {
                 }
                 for(Key k:toolbar)lastRectById.put(k.id,new RectF(k.rect));
                 for(Key k:toolbar2)lastRectById.put(k.id,new RectF(k.rect));
+                for(Key k:toolbar3)lastRectById.put(k.id,new RectF(k.rect));
+                for(Key k:sideBar)lastRectById.put("side:"+k.id,new RectF(k.rect));
                 for(List<Key> row:rows)for(Key k:row)lastRectById.put(k.id,new RectF(k.rect));
             }
             // Partial invalidates (press anim, spacebar preset,
@@ -3739,18 +4049,27 @@ public class SleekImeService extends InputMethodService {
             // key; the GPU clipped, the CPU did not. Skip keys
             // outside the clip bounds (pad for halo/preview bleed).
             canvas.getClipBounds(clipRect);
-            p.setStyle(Paint.Style.FILL); p.setColor(col[4]); p.setAlpha(36);
-            canvas.drawRect(kbLeft + gap, toolbarH - dp(1),
-                    kbRight - gap, toolbarH, p);
-            p.setAlpha(255);
+            if (cfgDesign != DesignTools.CLASSIC)
+                drawDesignBackground(canvas, col, kbLeft, kbRight,
+                    toolbarH, footerH, bottomPad, W, H);
+            if (cfgDesign == DesignTools.CLASSIC) {
+                p.setStyle(Paint.Style.FILL); p.setColor(col[4]); p.setAlpha(36);
+                canvas.drawRect(kbLeft + gap, toolbarH - dp(1),
+                        kbRight - gap, toolbarH, p);
+                p.setAlpha(255);
+            }
             float clipPad = dp(16);
             for (Key k : toolbar)
                 if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
             for (Key k : toolbar2)
                 if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
+            for (Key k : toolbar3)
+                if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
             for (List<Key> row : rows)
                 for (Key k : row)
                     if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, false);
+            for (Key k : sideBar)
+                if (keyInClip(k, clipPad)) drawKey(canvas, k, col, corner, glow, true);
             Key previewKey = pressed != null ? findKey(pressed.id) : null;
             if (cfgPopup && pressed != null && previewNear
                     && previewKey != null
@@ -3829,16 +4148,22 @@ public class SleekImeService extends InputMethodService {
         // whole keyboard. Full invalidate() stays for mode/shift/
         // theme/structure changes.
         final Rect invRect = new Rect();
+        int toolbarInvalidateDp() {
+            snapshotAnimConfig(null);
+            return DesignTools.toolbarDp(cfgDesign) + 2
+                + (cfgDesign == DesignTools.CLASSIC
+                    && !toolbar2.isEmpty() ? 40 : 0);
+        }
         void invalidateToolbar() {
             if (toolbar.isEmpty()) { invalidate(); return; }
             invRect.set(0, 0, getWidth(),
-                (int) dp(toolbar2.isEmpty() ? 46 : 86));
+                (int) dp(toolbarInvalidateDp()));
             invalidate(invRect);
         }
         void invalidateToolbarAndBottom() {
             // toolbar + bottom row (space/enter state) only
             invRect.set(0, 0, getWidth(),
-                (int) dp(toolbar2.isEmpty() ? 46 : 86));
+                (int) dp(toolbarInvalidateDp()));
             invalidate(invRect);
             invRect.set(0, (int) (getHeight() - dp(70)),
                 getWidth(), getHeight());
@@ -3856,6 +4181,8 @@ public class SleekImeService extends InputMethodService {
         Key findKey(String id) {
             for (Key k : toolbar) if (k.id.equals(id)) return k;
             for (Key k : toolbar2) if (k.id.equals(id)) return k;
+            for (Key k : toolbar3) if (k.id.equals(id)) return k;
+            for (Key k : sideBar) if (k.id.equals(id)) return k;
             for (List<Key> row : rows) for (Key k : row) if (k.id.equals(id)) return k;
             return null;
         }
@@ -3901,7 +4228,804 @@ public class SleekImeService extends InputMethodService {
             }
         }
 
-        void drawKey(Canvas canvas, Key k, int[] col, float corner, float glow, boolean isToolbar) {
+        // ---- design preset background / strip / footer ----
+        // Animation lives here (banner/strip/background bands the
+        // ticker partial-invalidates), never in the key rows.
+        android.graphics.LinearGradient designGrad = null;
+        int designGradA = 0, designGradB = 0;
+        float designGradW = 0;
+        android.graphics.LinearGradient designGradient(int a, int b,
+                float w) {
+            if (designGrad == null || designGradA != a
+                    || designGradB != b
+                    || Math.abs(designGradW - w) > 1f) {
+                designGrad = new android.graphics.LinearGradient(
+                    0, 0, Math.max(1f, w), 0, new int[]{a, b}, null,
+                    android.graphics.Shader.TileMode.CLAMP);
+                designGradA = a; designGradB = b; designGradW = w;
+            }
+            return designGrad;
+        }
+        float designPhase() {
+            return DesignTools.animRunning(cfgDesignAnim,
+                    cfgDesignIntensity, cfgDesign)
+                ? DesignTools.phase(frameNow, cfgDesignSpeed) : 0f;
+        }
+        void drawMarquee(Canvas canvas, float x0, float x1, float y,
+                         int accent) {
+            float phase = designPhase();
+            int segs = 40;
+            float segW = (x1 - x0) / segs;
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            for (int i = 0; i < segs; i++) {
+                float x01 = i / (float) segs;
+                float glow = DesignTools.marqueeGlow(x01, phase);
+                p.setColor(DesignTools.lerpColor(0xFF67E8F9, accent,
+                    Math.min(1f, x01 * 1.6f)));
+                p.setAlpha(DesignTools.alpha(
+                    Math.round(255 * glow), cfgDesignIntensity));
+                float h = dp(1.2f) + dp(2.2f) * glow;
+                canvas.drawRect(x0 + i * segW, y - h / 2,
+                    x0 + (i + 1) * segW + 1, y + h / 2, p);
+            }
+            p.setAlpha(255);
+        }
+        void drawWave(Canvas canvas, float x0, float x1, float y,
+                      float amp) {
+            float phase = designPhase();
+            p.setStyle(Paint.Style.STROKE); p.setShader(null);
+            for (int line = 0; line < 3; line++) {
+                p.setStrokeWidth(dp(line == 0 ? 2f : 1.2f));
+                scratchPath.reset();
+                int steps = 36;
+                for (int i = 0; i <= steps; i++) {
+                    float x01 = i / (float) steps;
+                    float x = x0 + (x1 - x0) * x01;
+                    float yy = y + (float) Math.sin(
+                        (x01 * 2.2f - phase) * Math.PI * 2
+                        + line * 0.9f) * amp * (1f - line * 0.25f);
+                    if (i == 0) scratchPath.moveTo(x, yy);
+                    else scratchPath.lineTo(x, yy);
+                }
+                p.setColor(DesignTools.waveColor(
+                    line * 0.33f, phase));
+                p.setAlpha(DesignTools.alpha(
+                    line == 0 ? 220 : 120, cfgDesignIntensity));
+                canvas.drawPath(scratchPath, p);
+            }
+            p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+        }
+        void drawGrid(Canvas canvas, float x0, float x1, float y0,
+                      float y1, int colorA, int colorB, boolean bright) {
+            float phase = designPhase();
+            p.setStyle(Paint.Style.STROKE); p.setShader(null);
+            p.setStrokeWidth(dp(1));
+            int cols = 12;
+            for (int i = 0; i <= cols; i++) {
+                float x = x0 + (x1 - x0) * i / cols;
+                p.setColor(i % 2 == 0 ? colorA : colorB);
+                p.setAlpha(DesignTools.alpha(bright ? 130 : 42,
+                    cfgDesignIntensity));
+                canvas.drawLine(x, y0, x + (x - (x0 + x1) / 2) * 0.12f,
+                    y1, p);
+            }
+            int rowsG = 5;
+            for (int i = 0; i <= rowsG; i++) {
+                float t = (i + phase) / rowsG;
+                if (t > 1f) t -= 1f;
+                float y = y0 + (y1 - y0) * t * t;
+                p.setColor(i % 2 == 0 ? colorB : colorA);
+                p.setAlpha(DesignTools.alpha(bright ? 150 : 42,
+                    cfgDesignIntensity));
+                canvas.drawLine(x0, y, x1, y, p);
+            }
+            p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+        }
+        void drawAurora(Canvas canvas, float x0, float x1, float y0,
+                        float y1) {
+            float phase = designPhase();
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            int[] cols = {0xFF7C3AED, 0xFFFF3EA5, 0xFF2563EB};
+            for (int i = 0; i < 3; i++) {
+                float cx = x0 + (x1 - x0)
+                    * (0.22f + 0.28f * i
+                        + 0.05f * (float) Math.sin(
+                            (phase + i * 0.33f) * Math.PI * 2));
+                scratch.set(cx - (x1 - x0) * 0.34f, y0,
+                    cx + (x1 - x0) * 0.34f, y1);
+                p.setColor(cols[i]);
+                p.setAlpha(DesignTools.alpha(52, cfgDesignIntensity));
+                canvas.drawOval(scratch, p);
+            }
+            p.setAlpha(255);
+        }
+        void drawStars(Canvas canvas, float x0, float x1, float y0,
+                       float y1) {
+            float phase = designPhase();
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            p.setColor(0xFFFFFFFF);
+            long seed = 0x5EEDL;
+            for (int i = 0; i < 42; i++) {
+                seed = seed * 6364136223846793005L
+                    + 1442695040888963407L;
+                float fx = ((seed >>> 24) % 1000) / 1000f;
+                seed = seed * 6364136223846793005L
+                    + 1442695040888963407L;
+                float fy = ((seed >>> 24) % 1000) / 1000f;
+                float tw = 0.35f + 0.65f * (float) Math.abs(
+                    Math.sin((phase + fx) * Math.PI * 2));
+                p.setAlpha(DesignTools.alpha(
+                    Math.round(170 * tw), cfgDesignIntensity));
+                canvas.drawCircle(x0 + (x1 - x0) * fx,
+                    y0 + (y1 - y0) * fy, dp(1.1f), p);
+            }
+            p.setAlpha(255);
+        }
+        void microLabel(Canvas canvas, String text, float x, float y,
+                        int color, Paint.Align align) {
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            p.setTypeface(android.graphics.Typeface.MONOSPACE);
+            p.setTextSize(dp(9)); p.setTextAlign(align);
+            p.setLetterSpacing(0.18f);
+            p.setColor(color); p.setAlpha(255);
+            canvas.drawText(text, x, y, p);
+            p.setLetterSpacing(0f);
+            p.setTypeface(Prefs.typeface(getContext(), false));
+        }
+        void drawDesignBackground(Canvas canvas, int[] col,
+                float kbLeft, float kbRight, float toolbarH,
+                float footerH, float bottomPad, float W, float H) {
+            float footerTop = H - bottomPad - footerH;
+            switch (cfgDesign) {
+            case DesignTools.TYPE_LAB: {
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFFFFFFFF); p.setAlpha(28);
+                canvas.drawRect(kbLeft, 0, kbRight, dp(1), p);
+                p.setAlpha(255);
+                microLabel(canvas, DesignTools.TYPE_LAB_STRIP_LEFT,
+                    kbLeft + dp(14), dp(15), col[4],
+                    Paint.Align.LEFT);
+                microLabel(canvas, DesignTools.TYPE_LAB_STRIP_RIGHT,
+                    kbRight - dp(14), dp(15), col[4],
+                    Paint.Align.RIGHT);
+                drawMarquee(canvas, kbLeft + dp(104),
+                    kbRight - dp(92), dp(12), col[5]);
+                microLabel(canvas, DesignTools.TYPE_LAB_FOOTER,
+                    (kbLeft + kbRight) / 2,
+                    footerTop + footerH / 2 + dp(3), col[4],
+                    Paint.Align.CENTER);
+                break;
+            }
+            case DesignTools.CRYSTAL_CAPS:
+                drawAurora(canvas, kbLeft, kbRight, 0, H);
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFFFFFFFF); p.setAlpha(16);
+                scratch.set(kbLeft + dp(4), dp(4), kbRight - dp(4),
+                    toolbarH - dp(2));
+                canvas.drawRoundRect(scratch, dp(16), dp(16), p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1));
+                p.setAlpha(42);
+                canvas.drawRoundRect(scratch, dp(16), dp(16), p);
+                p.setAlpha(255); p.setStyle(Paint.Style.FILL);
+                drawWave(canvas, kbLeft + dp(8), kbRight - dp(8),
+                    footerTop + footerH / 2, dp(4.5f));
+                break;
+            case DesignTools.ARCADE_DECK:
+                drawGrid(canvas, kbLeft, kbRight, toolbarH,
+                    footerTop, 0xFF22D3EE, 0xFFFF3EA5, false);
+                drawGrid(canvas, kbLeft, kbRight, footerTop,
+                    H - bottomPad, 0xFF22D3EE, 0xFFFF3EA5, true);
+                break;
+            case DesignTools.SLEEK_GLASS:
+                drawAurora(canvas, kbLeft, kbRight, -dp(30),
+                    toolbarH + dp(30));
+                break;
+            case DesignTools.NEON_OUTLINE:
+                drawWave(canvas, kbLeft + dp(10), kbRight - dp(10),
+                    dp(6), dp(2.5f));
+                break;
+            case DesignTools.MONO_MINIMAL:
+                p.setStyle(Paint.Style.FILL); p.setShader(null);
+                p.setColor(0xFFFFFFFF); p.setAlpha(24);
+                canvas.drawRect(kbLeft + dp(10), dp(38),
+                    kbRight - dp(10), dp(39), p);
+                canvas.drawRect(kbLeft + dp(10), dp(78),
+                    kbRight - dp(10), dp(79), p);
+                p.setAlpha(255);
+                microLabel(canvas, "• SLEEKBOARD_ACTIVE",
+                    kbLeft + dp(14), toolbarH - dp(8), col[5],
+                    Paint.Align.LEFT);
+                break;
+            case DesignTools.STUDIO: {
+                drawAurora(canvas, kbLeft, kbRight, -dp(16),
+                    dp(64));
+                float pillW = (kbRight - kbLeft) * 0.8f;
+                float pillL = (kbLeft + kbRight) / 2 - pillW / 2;
+                scratch.set(pillL, dp(6), pillL + pillW, dp(48));
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(designGradient(0xFF7C3AED, 0xFFFF7A45,
+                    pillW));
+                gradMatrix.setTranslate(pillL, 0);
+                designGrad.setLocalMatrix(gradMatrix);
+                p.setAlpha(255);
+                canvas.drawRoundRect(scratch, dp(21), dp(21), p);
+                p.setShader(null);
+                break;
+            }
+            case DesignTools.CLEAN:
+                drawStars(canvas, kbLeft, kbRight, 0, H - bottomPad);
+                break;
+            case DesignTools.NEON_KEYS:
+                drawGrid(canvas, kbLeft, kbRight, toolbarH,
+                    H - bottomPad, 0xFFFF7A45, 0xFF3E8BFF, false);
+                break;
+            case DesignTools.CUSTOM:
+                switch (cfgMakerAnim) {
+                case DesignTools.BG_MARQUEE:
+                    drawMarquee(canvas, kbLeft + dp(14),
+                        kbRight - dp(14), dp(7), col[5]);
+                    break;
+                case DesignTools.BG_WAVE:
+                    drawWave(canvas, kbLeft + dp(8), kbRight - dp(8),
+                        H - bottomPad - dp(9), dp(4.5f));
+                    break;
+                case DesignTools.BG_GRID:
+                    drawGrid(canvas, kbLeft, kbRight, toolbarH,
+                        H - bottomPad, col[5], 0xFF22D3EE, false);
+                    break;
+                case DesignTools.BG_AURORA:
+                    drawAurora(canvas, kbLeft, kbRight, -dp(20),
+                        toolbarH + dp(40));
+                    break;
+                case DesignTools.BG_STARS:
+                    drawStars(canvas, kbLeft, kbRight, 0,
+                        H - bottomPad);
+                    break;
+                default:
+                    break;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+
+        // ---- design preset keycaps ----
+        void drawPresetKey(Canvas canvas, Key k, int[] col,
+                float corner, float glow, boolean isToolbar,
+                boolean isPressed, float prog, RectF r) {
+            int design = cfgDesign;
+            boolean sugg = isToolbar && k.id.startsWith("sugg:");
+            boolean enter = k.id.equals("enter");
+            boolean space = k.id.equals("space");
+            float press = Math.max(prog, isPressed ? 0.9f : 0f);
+            p.setShader(null);
+            if (isToolbar) {
+                drawPresetToolbarKey(canvas, k, col, r, sugg,
+                    isPressed);
+                return;
+            }
+            int labelColor = col[3];
+            switch (design) {
+            case DesignTools.TYPE_LAB:
+            case DesignTools.MONO_MINIMAL: {
+                // Flat, borderless: label only, soft wash on press.
+                if (design == DesignTools.MONO_MINIMAL && enter) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(col[5]); p.setAlpha(255);
+                    scratch2.set(r);
+                    scratch2.inset(dp(4), dp(7));
+                    canvas.drawRoundRect(scratch2, dp(10), dp(10), p);
+                    labelColor = 0xFF101408;
+                } else {
+                    if (press > 0f) {
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(col[5]);
+                        p.setAlpha((int) (34 * press));
+                        scratch2.set(r);
+                        scratch2.inset(dp(3), dp(4));
+                        canvas.drawRoundRect(scratch2, dp(12),
+                            dp(12), p);
+                        p.setAlpha(255);
+                    }
+                    labelColor = enter ? col[5]
+                        : space || k.id.equals("sym")
+                            || k.id.startsWith("char:,")
+                            ? col[4] : col[3];
+                    if (k.id.equals("shift") && (shift || caps))
+                        labelColor = col[5];
+                }
+                break;
+            }
+            case DesignTools.CRYSTAL_CAPS: {
+                float x01 = getWidth() <= 0 ? 0
+                    : k.rect.centerX() / getWidth();
+                int wave = DesignTools.waveColor(x01, 0f);
+                // RGB underglow bleeding around the clear cap.
+                p.setStyle(Paint.Style.FILL);
+                scratch2.set(r); scratch2.inset(-dp(2.5f), -dp(2.5f));
+                p.setColor(wave);
+                p.setAlpha(DesignTools.alpha(
+                    (int) (90 + 90 * press), cfgDesignIntensity));
+                canvas.drawRoundRect(scratch2, dp(12), dp(12), p);
+                if (space) {
+                    p.setColor(0xFFFFFFFF); p.setAlpha(255);
+                    canvas.drawRoundRect(r, r.height() / 2,
+                        r.height() / 2, p);
+                    labelColor = 0xFF23234A;
+                } else {
+                    // Transparent cap: frosted fill, bright rim,
+                    // visible colored switch at the base.
+                    p.setColor(0xFFFFFFFF);
+                    p.setAlpha((int) (38 + 60 * press));
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1.1f));
+                    p.setAlpha(170);
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setStyle(Paint.Style.FILL);
+                    int column = (int) (k.rect.centerX()
+                        / Math.max(1f, k.rect.width()));
+                    float swW = Math.min(dp(20), r.width() * 0.36f);
+                    scratch2.set(r.centerX() - swW / 2,
+                        r.bottom - dp(13), r.centerX() + swW / 2,
+                        r.bottom - dp(4));
+                    p.setColor(DesignTools.crystalSwitchColor(
+                        column));
+                    p.setAlpha(215);
+                    canvas.drawRoundRect(scratch2, dp(3), dp(3), p);
+                    p.setColor(0xFFFFFFFF); p.setAlpha(200);
+                    canvas.drawRect(r.centerX() - dp(1.5f),
+                        r.bottom - dp(16), r.centerX() + dp(1.5f),
+                        r.bottom - dp(12), p);
+                    p.setAlpha(255);
+                    labelColor = enter ? 0xFF7DD3FC : col[3];
+                }
+                break;
+            }
+            case DesignTools.ARCADE_DECK:
+            case DesignTools.NEON_KEYS: {
+                int fromBottom = Math.max(0,
+                    rows.size() - 1 - Math.max(0, k.row));
+                int outline = design == DesignTools.ARCADE_DECK
+                    ? DesignTools.arcadeRowAccent(fromBottom)
+                    : fromBottom <= 0 ? 0xFFFF3EA5
+                    : fromBottom == 1 ? 0xFF8B5CFF
+                    : fromBottom == 2 ? 0xFF3E8BFF : 0xFFFF7A45;
+                // Chunky sculpted cap: floor shadow + dark body +
+                // neon outline glow.
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF000000); p.setAlpha(150);
+                scratch2.set(r.left + dp(1), r.top + dp(3),
+                    r.right - dp(1), r.bottom + dp(2));
+                canvas.drawRoundRect(scratch2, dp(10), dp(10), p);
+                if (space && design == DesignTools.ARCADE_DECK) {
+                    p.setShader(designGradient(0xFFB45CFF,
+                        0xFFFF7A45, r.width()));
+                    gradMatrix.setTranslate(r.left, 0);
+                    designGrad.setLocalMatrix(gradMatrix);
+                    p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setShader(null);
+                } else {
+                    p.setColor(press > 0f ? col[2] : col[1]);
+                    p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(3.2f));
+                    p.setColor(outline);
+                    p.setAlpha(DesignTools.alpha(
+                        (int) (70 + 90 * press),
+                        cfgDesignIntensity));
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setStrokeWidth(dp(1.5f));
+                    p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(10), dp(10), p);
+                    p.setStyle(Paint.Style.FILL);
+                    labelColor = enter && design
+                        == DesignTools.ARCADE_DECK
+                        ? 0xFFFF8A5C : col[3];
+                }
+                break;
+            }
+            case DesignTools.SLEEK_GLASS:
+            case DesignTools.STUDIO: {
+                boolean gradKey = space || enter;
+                if (design == DesignTools.STUDIO && space) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFFFFFFFF); p.setAlpha(255);
+                    canvas.drawRoundRect(r, r.height() / 2,
+                        r.height() / 2, p);
+                    labelColor = 0xFF4B2E9E;
+                } else if (gradKey) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setShader(designGradient(0xFFFF5CA8,
+                        0xFF8B5CFF, r.width()));
+                    gradMatrix.setTranslate(r.left, 0);
+                    designGrad.setLocalMatrix(gradMatrix);
+                    p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(12), dp(12), p);
+                    p.setShader(null);
+                    labelColor = 0xFFFFFFFF;
+                } else {
+                    // Translucent glass cap, soft rim, top light.
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(col[1]);
+                    p.setAlpha((int) (185 + 70 * press));
+                    canvas.drawRoundRect(r, dp(11), dp(11), p);
+                    p.setColor(0xFFFFFFFF); p.setAlpha(26);
+                    scratch2.set(r.left + dp(1), r.top + dp(1),
+                        r.right - dp(1), r.top + r.height() * 0.34f);
+                    canvas.drawRoundRect(scratch2, dp(11), dp(11), p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1));
+                    p.setColor(0xFFC4B5F0); p.setAlpha(90);
+                    canvas.drawRoundRect(r, dp(11), dp(11), p);
+                    p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+                }
+                break;
+            }
+            case DesignTools.NEON_OUTLINE: {
+                float x01 = getWidth() <= 0 ? 0
+                    : k.rect.centerX() / getWidth();
+                int outline = enter ? 0xFF22D3EE
+                    : DesignTools.waveColor(x01, 0.15f);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(enter ? 0xFF0E3A4A
+                    : press > 0f ? col[2] : col[1]);
+                p.setAlpha(255);
+                canvas.drawRoundRect(r, dp(10), dp(10), p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(2.6f));
+                p.setColor(outline);
+                p.setAlpha(DesignTools.alpha(
+                    (int) (80 + 100 * press), cfgDesignIntensity));
+                canvas.drawRoundRect(r, dp(10), dp(10), p);
+                p.setStrokeWidth(dp(1.3f)); p.setAlpha(255);
+                canvas.drawRoundRect(r, dp(10), dp(10), p);
+                p.setStyle(Paint.Style.FILL);
+                labelColor = enter ? 0xFF7DD3FC : col[3];
+                break;
+            }
+            case DesignTools.CLEAN: {
+                p.setStyle(Paint.Style.FILL);
+                if (enter) {
+                    p.setColor(0xFF38BDF8); p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(9), dp(9), p);
+                    labelColor = 0xFF082F42;
+                } else {
+                    p.setColor(press > 0f ? col[2] : col[1]);
+                    p.setAlpha(255);
+                    canvas.drawRoundRect(r, dp(9), dp(9), p);
+                    labelColor = space ? col[4] : col[3];
+                }
+                break;
+            }
+            case DesignTools.CUSTOM: {
+                labelColor = drawMakerKey(canvas, k, col, corner,
+                    glow, press, r, enter, space);
+                break;
+            }
+            default:
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(col[1]); p.setAlpha(255);
+                canvas.drawRoundRect(r, corner, corner, p);
+                break;
+            }
+            p.setAlpha(255); p.setShader(null);
+            drawKeyLabel(canvas, k, r, col, enter, prog, labelColor);
+            if (k.id.equals("shift") && (shift || caps)
+                    && design != DesignTools.TYPE_LAB
+                    && design != DesignTools.MONO_MINIMAL) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(caps ? 0xFF2EE66B : col[5]);
+                p.setAlpha(255);
+                canvas.drawCircle(r.left + dp(9), r.top + dp(9),
+                    dp(2.6f), p);
+            }
+            if ((k.id.equals("clip") || k.id.equals("hub"))
+                    && quickPasteValid()) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFF5CA8); p.setAlpha(255);
+                canvas.drawCircle(r.right - dp(7), r.top + dp(7),
+                    dp(3), p);
+            }
+        }
+        int drawMakerKey(Canvas canvas, Key k, int[] col,
+                float corner, float glow, float press, RectF r,
+                boolean enter, boolean space) {
+            int shape = cfgMakerShape;
+            if (shape == DesignTools.SHAPE_FLAT) {
+                if (press > 0f) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(col[5]);
+                    p.setAlpha((int) (36 * press));
+                    scratch2.set(r); scratch2.inset(dp(3), dp(4));
+                    canvas.drawRoundRect(scratch2, corner, corner, p);
+                    p.setAlpha(255);
+                }
+                return enter ? col[5] : col[3];
+            }
+            float rad = shape == DesignTools.SHAPE_PILL
+                ? r.height() / 2
+                : shape == DesignTools.SHAPE_SQUARE ? dp(3) : corner;
+            if (shape == DesignTools.SHAPE_SCULPTED) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF000000); p.setAlpha(150);
+                scratch2.set(r.left + dp(1), r.top + dp(3),
+                    r.right - dp(1), r.bottom + dp(2));
+                canvas.drawRoundRect(scratch2, rad, rad, p);
+            }
+            if (glow > 0.02f) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1) + glow * dp(2.4f));
+                p.setColor(col[5]);
+                p.setAlpha((int) Math.min(200,
+                    40 + 130 * glow + 60 * press));
+                canvas.drawRoundRect(r, rad, rad, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(enter ? col[5]
+                : press > 0f ? col[2] : col[1]);
+            p.setAlpha(255);
+            canvas.drawRoundRect(r, rad, rad, p);
+            if (shape == DesignTools.SHAPE_SCULPTED) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.4f));
+                p.setColor(col[5]); p.setAlpha(220);
+                canvas.drawRoundRect(r, rad, rad, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            p.setAlpha(255);
+            return enter ? AppearanceTools.readableLabel(col[5],
+                0xFFFFFFFF) : col[3];
+        }
+        void drawPresetToolbarKey(Canvas canvas, Key k, int[] col,
+                RectF r, boolean sugg, boolean isPressed) {
+            int design = cfgDesign;
+            boolean pillDesign = design == DesignTools.CRYSTAL_CAPS
+                || design == DesignTools.ARCADE_DECK
+                || design == DesignTools.SLEEK_GLASS
+                || design == DesignTools.CUSTOM;
+            p.setShader(null);
+            if (sugg) {
+                boolean middle = k.id.equals("sugg:1")
+                    || (suggCount() == 1 && k.id.equals("sugg:0"));
+                if (pillDesign) {
+                    scratch2.set(r);
+                    scratch2.inset(dp(3), dp(7));
+                    p.setStyle(Paint.Style.FILL);
+                    if (middle && design
+                            == DesignTools.CRYSTAL_CAPS) {
+                        p.setColor(0xFFFFFFFF); p.setAlpha(255);
+                        canvas.drawRoundRect(scratch2,
+                            scratch2.height() / 2,
+                            scratch2.height() / 2, p);
+                        drawKeyLabel(canvas, k, r, col, false, 0f,
+                            0xFF23234A);
+                        return;
+                    }
+                    if (middle && design
+                            == DesignTools.SLEEK_GLASS) {
+                        p.setShader(designGradient(0xFF8B5CFF,
+                            0xFF5C7CFF, scratch2.width()));
+                        gradMatrix.setTranslate(scratch2.left, 0);
+                        designGrad.setLocalMatrix(gradMatrix);
+                        p.setAlpha(255);
+                        canvas.drawRoundRect(scratch2,
+                            scratch2.height() / 2,
+                            scratch2.height() / 2, p);
+                        p.setShader(null);
+                        drawKeyLabel(canvas, k, r, col, false, 0f,
+                            0xFFFFFFFF);
+                        return;
+                    }
+                    p.setColor(0xFFFFFFFF);
+                    p.setAlpha(design == DesignTools.CUSTOM
+                        ? 0 : 26);
+                    if (design == DesignTools.CUSTOM) {
+                        p.setColor(col[1]); p.setAlpha(255);
+                    }
+                    canvas.drawRoundRect(scratch2,
+                        scratch2.height() / 2,
+                        scratch2.height() / 2, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(1.2f));
+                    p.setColor(middle ? col[5] : 0xFFFFFFFF);
+                    p.setAlpha(middle ? 255 : 70);
+                    canvas.drawRoundRect(scratch2,
+                        scratch2.height() / 2,
+                        scratch2.height() / 2, p);
+                    p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+                    drawKeyLabel(canvas, k, r, col, false, 0f,
+                        col[3]);
+                    return;
+                }
+                // Text suggestions with accent underline, as drawn.
+                if (!k.id.equals("sugg:0")) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFFFFFFFF); p.setAlpha(36);
+                    canvas.drawRect(r.left, r.top + dp(9),
+                        r.left + dp(1), r.bottom - dp(9), p);
+                    p.setAlpha(255);
+                }
+                int lc = middle ? col[5] : col[4];
+                if (design == DesignTools.STUDIO
+                        || design == DesignTools.NEON_KEYS)
+                    lc = middle ? col[3] : col[4];
+                drawKeyLabel(canvas, k, r, col, false, 0f, lc);
+                if (middle && !displayLabel(k).isEmpty()) {
+                    float w = Math.min(r.width() * 0.62f, dp(64));
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(col[5]); p.setAlpha(255);
+                    canvas.drawRect(r.centerX() - w / 2,
+                        r.bottom - dp(6), r.centerX() + w / 2,
+                        r.bottom - dp(4), p);
+                }
+                return;
+            }
+            // Non-suggestion toolbar / side-rail keys.
+            boolean side = sideBar.contains(k);
+            int labelColor = col[3];
+            if (side) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(col[1]); p.setAlpha(255);
+                canvas.drawRoundRect(r, dp(12), dp(12), p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.4f));
+                p.setColor(DesignTools.arcadeRowAccent(
+                    Math.max(0, 3 - Math.max(0, k.row))));
+                p.setAlpha(255);
+                canvas.drawRoundRect(r, dp(12), dp(12), p);
+                p.setStyle(Paint.Style.FILL);
+            } else if (design == DesignTools.CLEAN
+                    || design == DesignTools.NEON_KEYS) {
+                if (k.id.equals("none")) {
+                    labelColor = col[3];
+                } else if (toolbar2.contains(k)
+                        && design == DesignTools.CLEAN) {
+                    // Recent row chips.
+                    scratch2.set(r); scratch2.inset(dp(3), dp(6));
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(col[1]); p.setAlpha(255);
+                    canvas.drawRoundRect(scratch2, dp(9), dp(9), p);
+                    labelColor = k.id.equals("clipclear")
+                        ? col[5] : col[3];
+                } else {
+                    float rad = Math.min(r.width(), r.height())
+                        / 2 - dp(4);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(design == DesignTools.CLEAN
+                        ? 0xFF16405C : col[1]);
+                    p.setAlpha(255);
+                    canvas.drawCircle(r.centerX(), r.centerY(),
+                        rad, p);
+                    if (design == DesignTools.NEON_KEYS) {
+                        p.setStyle(Paint.Style.STROKE);
+                        p.setStrokeWidth(dp(1.3f));
+                        p.setColor(DesignTools.waveColor(
+                            getWidth() <= 0 ? 0
+                                : r.centerX() / getWidth(), 0.1f));
+                        canvas.drawCircle(r.centerX(), r.centerY(),
+                            rad, p);
+                        p.setStyle(Paint.Style.FILL);
+                    }
+                    labelColor = 0xFF7DD3FC;
+                }
+            } else if (design == DesignTools.NEON_OUTLINE
+                    && toolbar2.contains(k)
+                    && (k.id.equals("emoji") || k.id.equals("clip")
+                        || k.id.equals("themes"))) {
+                scratch2.set(r); scratch2.inset(dp(3), dp(8));
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(col[1]); p.setAlpha(255);
+                canvas.drawRoundRect(scratch2,
+                    scratch2.height() / 2, scratch2.height() / 2, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.2f));
+                p.setColor(k.id.equals("themes") ? 0xFFFF3EA5
+                    : 0xFF22D3EE);
+                canvas.drawRoundRect(scratch2,
+                    scratch2.height() / 2, scratch2.height() / 2, p);
+                p.setStyle(Paint.Style.FILL);
+            } else if (design == DesignTools.STUDIO
+                    && toolbar.contains(k)) {
+                labelColor = 0xFFFFFFFF;
+                if (k.id.equals("emoji")) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFFFFFFFF); p.setAlpha(70);
+                    canvas.drawCircle(r.centerX(), r.centerY(),
+                        Math.min(r.width(), r.height()) / 2
+                            - dp(5), p);
+                    p.setAlpha(255);
+                }
+            } else if (k.id.equals("hub")) {
+                labelColor = design == DesignTools.TYPE_LAB
+                    ? col[3] : col[5];
+                if (design == DesignTools.CRYSTAL_CAPS
+                        || design == DesignTools.ARCADE_DECK
+                        || design == DesignTools.CUSTOM)
+                    labelColor = col[3];
+            } else if (k.id.equals("mic")
+                    && design == DesignTools.ARCADE_DECK) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1.3f));
+                p.setColor(0xFFFF3EA5); p.setAlpha(220);
+                canvas.drawCircle(r.centerX(), r.centerY(),
+                    Math.min(r.width(), r.height()) / 2 - dp(5), p);
+                p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+                labelColor = 0xFFFF8AC2;
+            } else {
+                labelColor = col[4];
+                if (design == DesignTools.CRYSTAL_CAPS)
+                    labelColor = col[3];
+            }
+            if (isPressed) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(col[5]); p.setAlpha(40);
+                scratch2.set(r); scratch2.inset(dp(3), dp(5));
+                canvas.drawRoundRect(scratch2, dp(12), dp(12), p);
+                p.setAlpha(255);
+            }
+            drawKeyLabel(canvas, k, r, col, false, 0f, labelColor);
+            if ((k.id.equals("clip") || k.id.equals("hub"))
+                    && quickPasteValid()) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFF5CA8); p.setAlpha(255);
+                canvas.drawCircle(r.right - dp(7), r.top + dp(7),
+                    dp(3), p);
+            }
+        }
+
+        // 3D animated key press: the cap depresses, tilts toward
+        // the touch point and its shadow shifts, driven by the
+        // existing press-animation progress. Transform applies to
+        // the one animating key only; no allocations, hit rect
+        // never moves, toggle + intensity in Themes.
+        void drawKey(Canvas canvas, Key k, int[] col, float corner,
+                     float glow, boolean isToolbar) {
+            if (!cfg3dPress || cfgPressIntensity <= 0
+                    || (isToolbar && k.id.startsWith("sugg:"))) {
+                drawKeyInner(canvas, k, col, corner, glow, isToolbar);
+                return;
+            }
+            boolean isPressed = pressed != null
+                && pressed.id.equals(k.id);
+            if (!isPressed && !extraPointers.isEmpty())
+                for (Key held : extraPointers.values())
+                    if (held.id.equals(k.id)) { isPressed = true; break; }
+            float prog = animProgress(animFor(k));
+            float e = Math.max(easeOut(prog), isPressed ? 0.9f : 0f);
+            if (e <= 0.01f || k.rect.width() <= 0) {
+                drawKeyInner(canvas, k, col, corner, glow, isToolbar);
+                return;
+            }
+            // Shadow shifts under the sinking cap.
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            p.setColor(0xFF000000);
+            p.setAlpha((int) (110 * e));
+            float sh = dp(DesignTools.pressShadowDp(e,
+                cfgPressIntensity));
+            scratch2.set(k.rect.left + dp(2),
+                k.rect.bottom - dp(4) + sh,
+                k.rect.right - dp(2), k.rect.bottom + sh);
+            canvas.drawRoundRect(scratch2, corner, corner, p);
+            p.setAlpha(255);
+            float cx = k.rect.centerX(), cy = k.rect.centerY();
+            float offset01 = lastPressX < 0 ? 0
+                : (lastPressX - cx) / Math.max(1f, k.rect.width() / 2);
+            canvas.save();
+            canvas.translate(cx, cy + dp(DesignTools.pressSinkDp(e,
+                cfgPressIntensity)));
+            canvas.rotate(DesignTools.pressTiltDeg(offset01, e,
+                cfgPressIntensity));
+            canvas.scale(1f, DesignTools.pressScaleY(e,
+                cfgPressIntensity));
+            canvas.translate(-cx, -cy);
+            drawKeyInner(canvas, k, col, corner, glow, isToolbar);
+            canvas.restore();
+        }
+        void drawKeyInner(Canvas canvas, Key k, int[] col, float corner, float glow, boolean isToolbar) {
             if (isToolbar && k.id.startsWith("sugg:") && displayLabel(k).isEmpty()) return;
             boolean isPressed = pressed != null && pressed.id.equals(k.id);
             if (!isPressed && !extraPointers.isEmpty())
@@ -3957,7 +5081,8 @@ public class SleekImeService extends InputMethodService {
             // Base stays put, cap sinks into it: floor shadow, side
             // walls, trapezoid top inset per profile, RGB backlight
             // bleeding around the base. Hit rect never moves.
-            boolean mech = cfgMech && !isToolbar;
+            boolean mech = cfgMech && !isToolbar
+                && cfgDesign == DesignTools.CLASSIC;
             float mechCorner = corner;
             if (mech) {
                 float[] prof = MechTools.PROFILES[cfgProfile];
@@ -4098,7 +5223,8 @@ public class SleekImeService extends InputMethodService {
             // Flat Gboard-style keys by default: no floor shadow, no
             // gloss. Extrusion only for the 3D press presets (19-22);
             // idle 3D keycaps = a thin colored bottom edge, nothing else.
-            boolean threeD = style >= 19 && !mech;
+            boolean threeD = style >= 19 && !mech
+                && cfgDesign == DesignTools.CLASSIC;
             if (cfg3d && !mech && !threeD && !isToolbar && prog == 0f) {
                 p.setStyle(Paint.Style.FILL); p.setShader(null);
                 p.setColor(AppearanceTools.blendOver(accent, col[1], 120));
@@ -4141,6 +5267,11 @@ public class SleekImeService extends InputMethodService {
                     canvas.drawRoundRect(scratch2, corner, corner, p);
                     p.setStyle(Paint.Style.FILL); p.setAlpha(255);
                 }
+            }
+            if (cfgDesign != DesignTools.CLASSIC) {
+                drawPresetKey(canvas, k, col, corner, glow,
+                    isToolbar, isPressed, prog, r);
+                return;
             }
             // Single keycap fill. Frosted alpha from the theme is
             // preserved (it used to be stomped back to opaque here).
@@ -4375,6 +5506,20 @@ public class SleekImeService extends InputMethodService {
                     * Math.max(50, Math.min(200, cfgSpaceSize)) / 100f;
             if (prog > 0f && (cfgStyle == 0 || cfgStyle == 5 || cfgStyle == 8))
                 size *= 1f + 0.10f * easeOut(prog);
+            boolean presetSerif = cfgDesign == DesignTools.TYPE_LAB
+                && k.id.startsWith("char:");
+            boolean makerFont = cfgDesign == DesignTools.CUSTOM
+                && cfgMakerFont != DesignTools.FONT_POPPINS;
+            if (presetSerif
+                    || (makerFont && cfgMakerFont
+                        == DesignTools.FONT_SERIF))
+                p.setTypeface(android.graphics.Typeface.SERIF);
+            else if (makerFont && cfgMakerFont
+                    == DesignTools.FONT_MONO)
+                p.setTypeface(android.graphics.Typeface.MONOSPACE);
+            else if (makerFont && cfgMakerFont
+                    == DesignTools.FONT_SANS)
+                p.setTypeface(android.graphics.Typeface.SANS_SERIF);
             boolean spaceMono = k.id.equals("space")
                 && cfgSpaceMode == 5
                 && AppearanceTools.spacePresetAscii(cfgSpacePreset);
@@ -4413,7 +5558,9 @@ public class SleekImeService extends InputMethodService {
             if (k.id.equals("space")) {
                 int scm = cfgSpaceColorMode;
                 p.setColor(scm == 1 ? col[5] : scm == 2 ? 0xFFFFFFFF
-                        : scm == 3 ? cfgSpaceColor : col[4]);
+                        : scm == 3 ? cfgSpaceColor
+                        : cfgDesign != DesignTools.CLASSIC
+                            ? labelColor : col[4]);
                 p.setAlpha(Math.max(20, Math.min(255,
                         255 * Math.max(10, Math.min(100, cfgSpaceOpacity)) / 100)));
             } else {
@@ -4427,14 +5574,18 @@ public class SleekImeService extends InputMethodService {
                     || k.id.equals("hubsnipuse") ? r.left + dp(12) : r.centerX();
             float ty = r.centerY() - (fm.ascent + fm.descent) / 2;
             canvas.drawText(label, tx, ty, p);
-            if (spaceMono) p.setTypeface(Prefs.typeface(getContext(), false));
+            if (spaceMono || presetSerif || makerFont)
+                p.setTypeface(Prefs.typeface(getContext(), false));
             p.setAlpha(255);
-            if (k.id.equals("space") && cfgSpaceLogo && cfgSpaceMode == 0) {
+            if (k.id.equals("space") && cfgSpaceLogo && cfgSpaceMode == 0
+                    && cfgDesign == DesignTools.CLASSIC) {
                 p.setStyle(Paint.Style.FILL); p.setColor(0xFFFF5CA8);
                 canvas.drawCircle(r.centerX() + p.measureText(label) / 2 + dp(7),
                         r.centerY(), dp(2.2f), p);
             }
-            if (k.sub != null && mode == MODE_ALPHA && !cfgHideAccents) {
+            if (k.sub != null && mode == MODE_ALPHA && !cfgHideAccents
+                    && cfgDesign != DesignTools.TYPE_LAB
+                    && cfgDesign != DesignTools.MONO_MINIMAL) {
                 p.setTextSize(dp(9)); p.setColor(col[4]); p.setAlpha(255);
                 p.setTextAlign(Paint.Align.RIGHT);
                 canvas.drawText(k.sub, r.right - dp(4), r.top + dp(11), p);
@@ -4447,8 +5598,8 @@ public class SleekImeService extends InputMethodService {
             float tol=dp(flag("dev_big_hitbox",false)?10:6);
             double tol2=(double)tol*tol;
             for(int pass=0;pass<2;pass++){
-                for(int src=0;src<3;src++){
-                    java.util.List<Key> list = src==0?toolbar:src==1?toolbar2:null;
+                for(int src=0;src<5;src++){
+                    java.util.List<Key> list = src==0?toolbar:src==1?toolbar2:src==3?sideBar:src==4?toolbar3:null;
                     int rowCount = src==2?rows.size():1;
                     for(int ri=0;ri<rowCount;ri++){
                         java.util.List<Key> row = src==2?rows.get(ri):list;
@@ -5130,7 +6281,7 @@ public class SleekImeService extends InputMethodService {
                 build(); invalidate(); return;
             }
             if (id.equals("hubresize")) { enterResize(); return; }
-            if (id.equals("hubthemes")) { openAppTab("Themes"); return; }
+            if (id.equals("hubthemes") || id.equals("themes")) { openAppTab("Themes"); return; }
             if (id.equals("hubanimations")) { openAppTab("Settings"); return; }
             if (id.equals("hubroot")) {
                 if (Prefs.b(getContext(), "showRootTab", true)) openAppTab("Root");

@@ -21,7 +21,7 @@ public class MainActivity extends Activity{
   g.setCornerRadius(dp(r));return g;}
  int alpha(int c,int a){return Color.argb(a,Color.red(c),Color.green(c),Color.blue(c));}
  int onAccent(int c){return AppearanceTools.readableLabel(c,0xFFFFFFFF);}
- protected void onCreate(Bundle b){super.onCreate(b);installErrorLog();
+ protected void onCreate(Bundle b){super.onCreate(b);Prefs.designPreset(this);installErrorLog();
   try{String t=getIntent()!=null?getIntent().getStringExtra("tab"):null;
    if(t!=null)tab=t;}catch(Exception ignored){}
   build();}
@@ -377,7 +377,7 @@ public class MainActivity extends Activity{
   TextView title=text("yeah it's a keyboard.",30,0xFFF5F0FF,true);title.setPadding(0,dp(2),0,0);tx.addView(title);
   tx.addView(text("gboard vibes, my code though. "+SETTINGS.length+" settings, "+Prefs.THEME_NAMES.length+" themes, no internet for real.",12,0xFFCFC4E8,false));
   f.addView(tx);
-  TextView pill=text(" v0.18.9 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
+  TextView pill=text(" v0.20.0 ",11,0xFFF5F0FF,true);pill.setBackground(glass(0x33000000,0x44FFFFFF,20));
   pill.setPadding(dp(10),dp(4),dp(10),dp(4));
   FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-2,-2);pp.gravity=Gravity.TOP|Gravity.RIGHT;
   pp.setMargins(0,dp(14),dp(14),0);pill.setLayoutParams(pp);f.addView(pill);
@@ -403,7 +403,7 @@ public class MainActivity extends Activity{
   return bar;
  }
  TextView footer(int[] col){
-  TextView t=text("sleekboard v0.18.9  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
+  TextView t=text("sleekboard v0.20.0  •  vibe coded by cali + cali's musekick  •  no internet, ever",10,col[4],false);
   t.setGravity(Gravity.CENTER);t.setPadding(0,dp(26),0,0);return t;
  }
  // ---------- shared pieces ----------
@@ -498,7 +498,7 @@ public class MainActivity extends Activity{
   qa1.addView(quickCard("🔮","prediction","next-word guesses",col,v->openSetting("Prediction & dictionary","patch_prediction")));
   root.addView(qa1);
   LinearLayout nc=card(col);nc.setBackground(glass(col[2],alpha(col[5],90),24));
-  nc.addView(eyebrow("new in v0.18.9",col));nc.addView(h2("deep perf pass, actually snappy now",col));
+  nc.addView(eyebrow("new in v0.20.0",col));nc.addView(h2("type lab is the new default",col));
   nc.addView(body("\u2022 monet actually works: reads your wallpaper colors first (some roms hand back a stock palette), stronger tint, live swatches in its options, toggling it repaints instantly.\n\u2022 default Sleek theme redone clean: true black panel, violet-glass keys you can actually see, flat gboard-style, no key shadows.\n\u2022 open animation studio buttons now scroll straight to the studio.\n\u2022 less lag: flag reads cached, demo stops drawing off-screen. installs over, settings/dictionary/emails stay.",col));
   root.addView(nc);
   // live preview + test playground
@@ -511,7 +511,8 @@ public class MainActivity extends Activity{
   // quick actions
   sectionHead("mess with it","settings and themes","right now wearing: "+Prefs.themeName(this),col);
   root.addView(rowButton("⚙","settings","every toggle in sections, options open just that thing",col,v->{tab="Settings";build();}));
-  root.addView(rowButton("◐","themes","tap one, it just loads",col,v->{tab="Themes";build();}));
+  root.addView(rowButton("✦","design presets + theme maker","wearing "+Prefs.themeName(this)+" — type lab, crystal caps, arcade deck + more",col,v->{tab="Themes";build();}));
+  root.addView(rowButton("◐","themes","presets, theme maker + simple themes",col,v->{tab="Themes";build();}));
   if(Prefs.b(this,"showRootTab",false))root.addView(rowButton("♛","root","optional, off by default, no su until you tap something",col,v->{tab="Root";build();}));
   root.addView(rowButton("✨","key press animations","19 presets, color modes, palettes, live demo",col,v->openAnimStudio()));
   // gestures card
@@ -611,7 +612,213 @@ public class MainActivity extends Activity{
    +"  •  floating lift: "+lift+"px"
    +"  •  effective bottom pad: "+(reserve+userBottom+lift)+"px";
  }
- View previewKeyboard(int[] col){
+ int previewForce=-1;
+ View previewKeyboard(int[] col,int forcePreset){
+  previewForce=forcePreset;
+  int preset=forcePreset>=0?forcePreset:Prefs.designPreset(this);
+  if(preset==DesignTools.CLASSIC)return previewKeyboardClassic(col);
+  int[] pc=preset==DesignTools.CUSTOM?Prefs.makerColors(this)
+   :DesignTools.palette(preset).clone();
+  if(preset!=DesignTools.CUSTOM&&Prefs.b(this,"patch_custom_accent",false)
+   &&Prefs.i(this,"customAccent",0)!=0)pc[5]=Prefs.i(this,"customAccent",0);
+  previewCol=col;
+  LinearLayout outer=new LinearLayout(this);outer.setOrientation(LinearLayout.VERTICAL);
+  outer.setBackground(glass(pc[0],0x22FFFFFF,18));
+  outer.setPadding(dp(8),dp(8),dp(8),dp(8));
+  LinearLayout kb=new LinearLayout(this);kb.setOrientation(LinearLayout.VERTICAL);
+  kb.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+  outer.addView(kb);
+  // toolbar rows, as each concept draws them (text = real actions)
+  if(preset==DesignTools.TYPE_LAB){
+   TextView micro=text("SUGGESTION   ────────   • TYPE LAB",9,pc[4],false);
+   micro.setTypeface(Typeface.MONOSPACE);micro.setLetterSpacing(.14f);
+   micro.setGravity(Gravity.CENTER);kb.addView(micro);
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"},{"☺","6"},{"⚙","6"}}));
+  }else if(preset==DesignTools.CRYSTAL_CAPS||preset==DesignTools.CUSTOM){
+   kb.addView(pvRow(pc,preset,new String[][]{{"✦ SleekBoard","8"},{"sleek","4"},{"smooth","5"},{"typing","4"},{"☺","6"},{"⚙","6"}}));
+  }else if(preset==DesignTools.ARCADE_DECK){
+   kb.addView(pvRow(pc,preset,new String[][]{{"✦ SleekBoard","8"},{"sleek","4"},{"smooth","5"},{"typing","4"},{"◉","6"}}));
+  }else if(preset==DesignTools.SLEEK_GLASS){
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"},{"⌄","6"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"▭","6"},{"☺","6"},{"🌐","6"},{"◉","6"},{"⚙","6"},{"✦","6"}}));
+  }else if(preset==DesignTools.NEON_OUTLINE){
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"},{"⌄","6"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"▦ GIF","7"},{"▭ Clipboard","7"},{"◐ Themes","7"},{"◉","6"},{"⚙","6"}}));
+  }else if(preset==DesignTools.MONO_MINIMAL){
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"},{"⤢","6"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"▭","6"},{"☺","6"},{"◉","6"},{"⚙","6"}}));
+   TextView micro=text("• SLEEKBOARD_ACTIVE",9,pc[5],false);
+   micro.setTypeface(Typeface.MONOSPACE);micro.setLetterSpacing(.14f);
+   kb.addView(micro);
+  }else if(preset==DesignTools.STUDIO){
+   LinearLayout pill=pvRow(pc,preset,new String[][]{{"▭","6"},{"◐","6"},{"☺","6"},{"(^_^)","6"},{"◉","6"}});
+   GradientDrawable gd=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+    new int[]{0xFF7C3AED,0xFFFF5CA8,0xFFFF7A45});
+   gd.setCornerRadius(dp(21));pill.setBackground(gd);
+   LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);
+   pp.leftMargin=dp(36);pp.rightMargin=dp(36);pill.setLayoutParams(pp);
+   kb.addView(pill);
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"}}));
+  }else if(preset==DesignTools.CLEAN){
+   kb.addView(pvRow(pc,preset,new String[][]{{"☺","6"},{"▭","6"},{"GIF","6"},{"🌐","6"},{"◉","6"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"Recent","8"},{"😀","7"},{"❤️","7"},{"👍","7"},{"▭ Copy","7"},{"Clear","7"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"}}));
+  }else if(preset==DesignTools.NEON_KEYS){
+   kb.addView(pvRow(pc,preset,new String[][]{{"☺","6"},{"▭","6"},{"Aa","6"},{"🌐","6"},{"◉","6"}}));
+   kb.addView(pvRow(pc,preset,new String[][]{{"sleek","4"},{"smooth","5"},{"typing","4"}}));
+  }
+  // key rows (+ Arcade side rail)
+  LinearLayout keysWrap=new LinearLayout(this);keysWrap.setOrientation(LinearLayout.HORIZONTAL);
+  LinearLayout keys=new LinearLayout(this);keys.setOrientation(LinearLayout.VERTICAL);
+  keys.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+  keysWrap.addView(keys);
+  String[][] layouts={{"qwertyuiop","asdfghjkl","zxcvbnm"},
+   {"qwertzuiop","asdfghjkl","yxcvbnm"},{"azertyuiop","qsdfghjklm","wxcvbn"},
+   {"',.pyfgcrl","aoeuidhtns",";qjkxbmwvz"},{"qwfpgjluy;","arstdhneio","zxcvbkm"}};
+  int li=Prefs.b(this,"patch_layouts",true)?Math.max(0,Math.min(4,Prefs.i(this,"layoutIdx",0))):0;
+  java.util.List<String> rows=new ArrayList<>();
+  if(Prefs.b(this,"numberRow",false)||DesignTools.forcesNumberRow(preset))rows.add("1234567890");
+  rows.add(layouts[li][0]);rows.add(layouts[li][1]);rows.add("⇧"+layouts[li][2]+"⌫");
+  for(String row:rows){
+   String[][] cells=new String[row.length()][];
+   for(int i=0;i<row.length();i++){
+    char ch=row.charAt(i);
+    cells[i]=new String[]{""+ch,(ch=='⇧'||ch=='⌫')?"1":"0"};
+   }
+   keys.addView(pvRow(pc,preset,cells));
+  }
+  String[][] bottom;
+  if(preset==DesignTools.TYPE_LAB)bottom=new String[][]{{"?123","1"},{"space","2"},{",","1"},{"↔","3"}};
+  else if(preset==DesignTools.CRYSTAL_CAPS)bottom=new String[][]{{"?123","1"},{"space","2"},{".","1"},{"➤","3"}};
+  else if(preset==DesignTools.ARCADE_DECK)bottom=new String[][]{{"?123","1"},{",","1"},{"space","2"},{".","1"},{"➤","3"}};
+  else if(preset==DesignTools.STUDIO||preset==DesignTools.CLEAN||preset==DesignTools.NEON_KEYS)
+   bottom=new String[][]{{"?123","1"},{"space","2"},{".","1"},{"⏎","3"}};
+  else bottom=new String[][]{{"?123","1"},{",","1"},{"space","2"},{".","1"},{"⏎","3"}};
+  keys.addView(pvRow(pc,preset,bottom));
+  if(preset==DesignTools.ARCADE_DECK){
+   LinearLayout rail=new LinearLayout(this);rail.setOrientation(LinearLayout.VERTICAL);
+   rail.setLayoutParams(new LinearLayout.LayoutParams(dp(44),-1));
+   for(String ic:new String[]{"☺","▭","◉","⚙"}){
+    TextView k=pvKey(pc,preset,ic,6);
+    k.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+    rail.addView(k);
+   }
+   keysWrap.addView(rail);
+  }
+  kb.addView(keysWrap);
+  if(preset==DesignTools.TYPE_LAB){
+   TextView micro=text(DesignTools.TYPE_LAB_FOOTER,9,pc[4],false);
+   micro.setTypeface(Typeface.MONOSPACE);micro.setLetterSpacing(.14f);
+   micro.setGravity(Gravity.CENTER);micro.setPadding(0,dp(8),0,dp(2));
+   kb.addView(micro);
+  }else if(preset==DesignTools.CRYSTAL_CAPS||preset==DesignTools.ARCADE_DECK){
+   View strip=new View(this);
+   GradientDrawable gd=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+    new int[]{0xFF7C3AED,0xFFFF3EA5,0xFF22D3EE});
+   gd.setCornerRadius(dp(4));strip.setBackground(gd);
+   LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(6));
+   sp.topMargin=dp(8);strip.setLayoutParams(sp);kb.addView(strip);
+  }
+  outer.addView(text("live preview — "+DesignTools.NAMES[preset]
+   +(preset==DesignTools.CUSTOM?" (theme maker)":"")
+   +"  •  tap a preset below, it applies live",10,pc[4],false));
+  return outer;
+ }
+ LinearLayout pvRow(int[] pc,int preset,String[][] cells){
+  LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);
+  LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(4);r.setLayoutParams(rp);
+  if(cells.length==9){View sp=new View(this);sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,0.45f));r.addView(sp);}
+  for(String[] c:cells){
+   int kind=Integer.parseInt(c[1]);
+   TextView k=pvKey(pc,preset,c[0],kind);
+   float w=kind==2?4.4f:kind==8?2.0f:kind==4||kind==5?2.0f
+    :(c[0].equals("⇧")||c[0].equals("⌫")||c[0].equals("?123")||c[0].equals("⏎")||c[0].equals("↔")||c[0].equals("➤"))?1.5f:1f;
+   LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(0,dp(kind>=4?34:38),w);
+   kp.leftMargin=dp(2);kp.rightMargin=dp(2);k.setLayoutParams(kp);r.addView(k);
+  }
+  if(cells.length==9){View sp=new View(this);sp.setLayoutParams(new LinearLayout.LayoutParams(0,1,0.45f));r.addView(sp);}
+  return r;
+ }
+ // kind: 0 key 1 func 2 space 3 enter 4 sugg 5 sugg-mid 6 icon 7 chip 8 brand
+ TextView pvKey(int[] pc,int preset,String label,int kind){
+  TextView k=text(label,kind>=4?12:14,pc[3],kind==5);
+  k.setGravity(Gravity.CENTER);k.setSingleLine(true);
+  if(preset==DesignTools.TYPE_LAB&&kind==0)k.setTypeface(Typeface.SERIF);
+  if(preset==DesignTools.CUSTOM){
+   int f=DesignTools.clampMakerFont(Prefs.i(this,"makerFont",DesignTools.MAKER_DEF_FONT));
+   if(f==DesignTools.FONT_SERIF)k.setTypeface(Typeface.SERIF);
+   else if(f==DesignTools.FONT_MONO)k.setTypeface(Typeface.MONOSPACE);
+   else if(f==DesignTools.FONT_SANS)k.setTypeface(Typeface.SANS_SERIF);
+  }
+  int radius=preset==DesignTools.CUSTOM
+   ?Math.max(0,Math.min(24,Prefs.i(this,"makerRadius",DesignTools.MAKER_DEF_RADIUS))):11;
+  switch(preset){
+   case DesignTools.TYPE_LAB: case DesignTools.MONO_MINIMAL:
+    if(kind==3&&preset==DesignTools.MONO_MINIMAL){k.setBackground(fill(pc[5],10));k.setTextColor(0xFF101408);}
+    else if(kind==3)k.setTextColor(pc[5]);
+    else if(kind==5){k.setTextColor(pc[5]);k.setPaintFlags(k.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);}
+    else if(kind==4||kind==2||kind==1)k.setTextColor(pc[4]);
+    break;
+   case DesignTools.CRYSTAL_CAPS:
+    if(kind==2){k.setBackground(fill(0xFFFFFFFF,20));k.setTextColor(0xFF23234A);}
+    else if(kind==5){k.setBackground(fill(0xFFFFFFFF,17));k.setTextColor(0xFF23234A);}
+    else if(kind>=4)k.setBackground(glass(alpha(0xFFFFFFFF,26),0x66FFFFFF,17));
+    else k.setBackground(glass(alpha(0xFFFFFFFF,34),0x99FFFFFF,10));
+    if(kind==3)k.setTextColor(0xFF7DD3FC);
+    break;
+   case DesignTools.ARCADE_DECK: case DesignTools.NEON_KEYS: case DesignTools.NEON_OUTLINE:
+    if(kind==2&&preset==DesignTools.ARCADE_DECK){
+     GradientDrawable gd=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+      new int[]{0xFFB45CFF,0xFFFF7A45});gd.setCornerRadius(dp(10));k.setBackground(gd);
+    }else if(kind>=4&&preset!=DesignTools.NEON_OUTLINE){
+     k.setBackground(glass(pc[1],kind==5?pc[5]:0x44FFFFFF,17));
+    }else{
+     int oc=kind==3?0xFF22D3EE:preset==DesignTools.NEON_KEYS?0xFFFF7A45:0xFFFF3EA5;
+     k.setBackground(glass(pc[1],oc,10));
+    }
+    if(kind==5&&preset==DesignTools.NEON_OUTLINE){
+     k.setTextColor(pc[5]);k.setPaintFlags(k.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);}
+    if(kind==4&&preset==DesignTools.NEON_OUTLINE)k.setTextColor(pc[4]);
+    break;
+   case DesignTools.SLEEK_GLASS: case DesignTools.STUDIO:
+    if(kind==2&&preset==DesignTools.STUDIO){k.setBackground(fill(0xFFFFFFFF,20));k.setTextColor(0xFF4B2E9E);}
+    else if(kind==2||kind==3||kind==5){
+     GradientDrawable gd=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+      new int[]{0xFFFF5CA8,0xFF8B5CFF});gd.setCornerRadius(dp(kind==5?17:11));k.setBackground(gd);
+     k.setTextColor(0xFFFFFFFF);
+    }else if(kind>=4&&preset==DesignTools.SLEEK_GLASS)k.setBackground(glass(alpha(0xFFFFFFFF,22),0x44FFFFFF,17));
+    else if(kind<4)k.setBackground(glass(pc[1],0x66C4B5F0,11));
+    else if(kind==4)k.setTextColor(pc[4]);
+    break;
+   case DesignTools.CLEAN:
+    if(kind==3){k.setBackground(fill(0xFF38BDF8,9));k.setTextColor(0xFF082F42);}
+    else if(kind==6){k.setBackground(fill(0xFF16405C,17));k.setTextColor(0xFF7DD3FC);}
+    else if(kind==7)k.setBackground(fill(pc[1],9));
+    else if(kind<4)k.setBackground(fill(pc[1],9));
+    else if(kind==5){k.setTextColor(0xFF38BDF8);k.setPaintFlags(k.getPaintFlags()|android.graphics.Paint.UNDERLINE_TEXT_FLAG);}
+    else if(kind==4)k.setTextColor(pc[4]);
+    break;
+   case DesignTools.CUSTOM: {
+    int shape=DesignTools.clampMakerShape(Prefs.i(this,"makerShape",DesignTools.MAKER_DEF_SHAPE));
+    int glow=Math.max(0,Math.min(100,Prefs.i(this,"makerGlow",DesignTools.MAKER_DEF_GLOW)));
+    if(kind>=4){k.setBackground(glass(pc[1],kind==5?pc[5]:0x33FFFFFF,17));}
+    else if(shape==DesignTools.SHAPE_FLAT){if(kind==3)k.setTextColor(pc[5]);}
+    else{
+     int rad=shape==DesignTools.SHAPE_PILL?20:shape==DesignTools.SHAPE_SQUARE?3:radius;
+     k.setBackground(glass(kind==3?pc[5]:pc[1],
+      shape==DesignTools.SHAPE_SCULPTED||glow>40?pc[5]:0x33FFFFFF,rad));
+     if(kind==3)k.setTextColor(onAccent(pc[5]));
+    }
+    break;
+   }
+   default:
+    k.setBackground(glass(pc[1],0x22FFFFFF,11));
+    break;
+  }
+  return k;
+ }
+ View previewKeyboard(int[] col){return previewKeyboard(col,-1);}
+ View previewKeyboardClassic(int[] col){
   previewCol=col;
   // Parity with the real IME: panel = theme bg, toolbar icons sit on
   // the panel, pills are accent at 64/34 alpha, enter is accent text
@@ -745,7 +952,7 @@ public class MainActivity extends Activity{
   if(previewHolder==null||previewCol==null)return;
   if(previewRun!=null)handler.removeCallbacks(previewRun);
   previewRun=()->{if(previewHolder!=null&&previewCol!=null){
-   previewHolder.removeAllViews();previewHolder.addView(previewKeyboard(previewCol));}};
+   previewHolder.removeAllViews();previewHolder.addView(previewKeyboard(previewCol,previewForce));}};
   handler.postDelayed(previewRun,60);}
  String autofillStatus(){
   try{android.view.autofill.AutofillManager am=(android.view.autofill.AutofillManager)getSystemService("autofill");
@@ -896,7 +1103,7 @@ public class MainActivity extends Activity{
  }
  String sectionExtraText(String sec){
   if(sec.equals("Preferences"))return "size presets compact normal large one hand sliders height text gap bottom corners hold delay landscape width navigation gesture buttons bottom edge flush nav spacebar width sound volume vibration popup";
-  if(sec.equals("Theme"))return "animation preset dropdown color palette rainbow gradient sparkle glow speed intensity demo themes border width uppercase labels spacebar presets animated bear cat fox moon heartbeat equalizer";
+  if(sec.equals("Theme"))return "design preset type lab crystal caps arcade deck sleek glass neon outline mono minimal studio clean neon keys classic theme maker keycap shape background font spacing radius glow 3d press marquee wave grid animation preset dropdown color palette rainbow gradient sparkle glow speed intensity demo themes border width uppercase labels spacebar presets animated bear cat fox moon heartbeat equalizer";
   if(sec.equals("Prediction & dictionary"))return "dictionary your words emails saved emails export import forget blocked words";
   if(sec.equals("Typing aids"))return "snippets shortcuts calculator symbols";
   if(sec.equals("Autocorrect"))return "autocorrect strength correction shorthand punctuation";
@@ -1075,7 +1282,7 @@ public class MainActivity extends Activity{
    rc2.addView(body("in the keyboard: hub ✦ > tools > ↕ resize, then drag the top edge for height, side edges for width, or the corner handle to scale everything together like a widget. tap ✓ when it fits.",col));
    root.addView(rc2);
   }else if(sec.equals("Theme")){
-   root.addView(rowButton("◐","themes","right now wearing "+Prefs.themeName(this)+" — tap to change",col,v->{tab="Themes";build();}));
+   root.addView(rowButton("✦","design presets + theme maker","wearing "+Prefs.themeName(this)+" — full presets, diy maker, simple themes in the themes tab",col,v->{tab="Themes";build();}));
    mechStudio(col);
    sliderInto("glow","glow",0,100,"%",30,col);
    sliderInto("key border width","borderWidth",0,4," dp",1,col);
@@ -1115,7 +1322,7 @@ public class MainActivity extends Activity{
   c.addView(h2("keys you can feel",col));
   int points=Prefs.i(this,"mechPoints",0);
   int total=Prefs.i(this,"mechKeysTotal",0);
-  c.addView(body("3d caps sink into their base with side walls, shadow and matte grain. "
+  c.addView(body("classic preset studio: these caps, rgb + palettes wear in classic — tap a palette or one-tap preset and classic loads with it. your settings stay saved under any design preset. 3d caps sink into their base with side walls, shadow and matte grain. "
    +total+" keys typed • "+points+" sleek points • "
    +MechTools.unlockedCount(points)+"/"+MechTools.SIGNATURE_COUNT
    +" signature themes unlocked. typing earns points, points unlock themes.",col));
@@ -1166,7 +1373,7 @@ public class MainActivity extends Activity{
   c.addView(body(pal<0?"wearing your sleek theme. tap a color theme to switch — every one comes in dark, light and amoled:"
    :"tap another, or go back to your sleek theme. mode above applies to all of them:",col));
   if(pal>=0)c.addView(primary("back to my sleek theme",col,v->{
-   Prefs.sp(this).edit().putInt("mechPalette",-1).apply();build();}));
+   Prefs.sp(this).edit().putInt("mechPalette",-1).putInt("designPreset",DesignTools.CLASSIC).apply();Prefs.invalidateColors();build();}));
   for(int r0=0;r0<MechTools.THEME_NAMES.length;r0+=2){
    LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(6);row.setLayoutParams(rp);
@@ -1181,7 +1388,8 @@ public class MainActivity extends Activity{
     LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(52),1);
     bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
     b.setOnClickListener(v->{Prefs.sp(this).edit().putInt("mechPalette",ii)
-     .putBoolean("patch_mech",true).apply();
+     .putInt("designPreset",DesignTools.CLASSIC)
+     .putBoolean("patch_mech",true).apply();Prefs.invalidateColors();
      toast(MechTools.THEME_NAMES[ii]+" loaded");build();});
     row.addView(b);}
    c.addView(row);}
@@ -1208,7 +1416,8 @@ public class MainActivity extends Activity{
       .putInt("mechDepth",q[7])
       .putBoolean("patch_mech",true).putBoolean("patch_rgb",true)
       .putBoolean("patch_rgb_smooth_fade",true)
-      .putBoolean("patch_sound",true).apply();
+      .putBoolean("patch_sound",true)
+      .putInt("designPreset",DesignTools.CLASSIC).apply();Prefs.invalidateColors();
      toast(MechTools.PRESET_NAMES[ii]+" preset loaded");build();});
     row.addView(b);}
    c.addView(row);}
@@ -1233,7 +1442,8 @@ public class MainActivity extends Activity{
       toast(MechTools.signatureName(ii)+" unlocks at "
        +MechTools.signatureCost(ii)+" pts — keep typing");return;}
      Prefs.sp(this).edit().putInt("mechPalette",100+ii)
-      .putBoolean("patch_mech",true).apply();
+      .putInt("designPreset",DesignTools.CLASSIC)
+      .putBoolean("patch_mech",true).apply();Prefs.invalidateColors();
      toast(MechTools.signatureName(ii)+" loaded");build();});
     row.addView(b);}
    c.addView(row);}
@@ -1819,17 +2029,200 @@ public class MainActivity extends Activity{
   c.addView(foot);return c;
  }
  // ---------- Themes ----------
+ // ---------- Themes tab: presets / theme maker / simple ----------
+ int themesSubTab(){
+  return Math.max(0,Math.min(2,Prefs.i(this,"themesSubTab",0)));}
+ View designCard(int[] col){
+  LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],90),24));
+  c.addView(eyebrow("design presets",col));
+  c.addView(h2("pick your keyboard",col));
+  c.addView(body("full presets: key shape, layout, toolbar + background all change together, exactly as pictured. simple themes (next tab) are recolors that wear in classic. your classic setup stays saved underneath every preset.",col));
+  int cur=Prefs.designPreset(this);
+  for(int n=0;n<DesignTools.ORDER.length;n+=2){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(8);row.setLayoutParams(rp);
+   for(int m=0;m<2&&n+m<DesignTools.ORDER.length;m++){
+    final int preset=DesignTools.ORDER[n+m];
+    int[] pc=preset==DesignTools.CLASSIC?col
+     :preset==DesignTools.CUSTOM?Prefs.makerColors(this)
+     :DesignTools.palette(preset);
+    LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);
+    b.setPadding(dp(13),dp(11),dp(13),dp(11));
+    GradientDrawable bg=glass(pc[0],preset==cur?pc[5]:0x33FFFFFF,18);
+    if(preset==cur)bg.setStroke(dp(3),pc[5]);
+    b.setBackground(bg);
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-2,1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.addView(text((preset==cur?"● ":"○ ")+DesignTools.NAMES[preset]
+     +(preset==DesignTools.TYPE_LAB?" ★ default":""),14,pc[3],true));
+    b.addView(text(DesignTools.SUBS[preset],11,pc[4],false));
+    View strip=new View(this);strip.setBackground(fill(pc[5],4));
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,dp(5));
+    stp.topMargin=dp(8);strip.setLayoutParams(stp);b.addView(strip);
+    b.setOnClickListener(v->{
+     Prefs.sp(this).edit().putInt("designPreset",preset).apply();
+     Prefs.invalidateColors();
+     toast(DesignTools.NAMES[preset]+" on — live on your keyboard");
+     build();});
+    row.addView(b);
+   }
+   c.addView(row);
+  }
+  c.addView(miniToggle("banner / background animation","patch_design_anim",true,col));
+  c.addView(miniSlider("animation speed","designAnimSpeed",25,300,"%",100,col));
+  c.addView(miniSlider("animation intensity","designAnimIntensity",0,150,"%",100,col));
+  c.addView(body("marquee strip, rgb wave, neon grid + aurora live in the strip/background only and pause when the keyboard hides — typing never waits on decoration.",col));
+  c.addView(miniToggle("3d key press (depress + tilt + shadow)","patch_3d_press",true,col));
+  c.addView(miniSlider("3d press intensity","press3dIntensity",0,200,"%",100,col));
+  c.addView(body("the pressed cap sinks, tilts toward your touch and its shadow shifts. one key at a time, no typing cost. off = flat press.",col));
+  return c;
+ }
+ View makerSwatches(String label,String key,int def,int[] palette,int[] col){
+  LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(LinearLayout.VERTICAL);
+  wrap.setPadding(dp(6),dp(8),dp(6),dp(2));
+  wrap.addView(text(label,14,col[3],true));
+  int cur=Prefs.i(this,key,def);
+  for(int r0=0;r0<palette.length;r0+=8){
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,dp(44));rp.topMargin=dp(6);row.setLayoutParams(rp);
+   for(int i=r0;i<Math.min(r0+8,palette.length);i++){
+    final int cc=palette[i];
+    Button b=new Button(this);b.setText(cc==cur?"●":"○");
+    b.setTextColor(cc==cur?onAccent(cc):cc);b.setTextSize(15);
+    b.setBackground(glass(cc,cc==cur?0xFFFFFFFF:0x33FFFFFF,12));
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);
+    bp.leftMargin=dp(3);bp.rightMargin=dp(3);b.setLayoutParams(bp);
+    b.setOnClickListener(v->{
+     Prefs.sp(this).edit().putInt(key,cc).apply();
+     Prefs.invalidateColors();build();});
+    row.addView(b);
+   }
+   wrap.addView(row);
+  }
+  return wrap;
+ }
+ String makerSnapshot(){
+  return Prefs.i(this,"makerShape",DesignTools.MAKER_DEF_SHAPE)+","
+   +Prefs.i(this,"makerBg",DesignTools.MAKER_DEF_BG)+","
+   +Prefs.i(this,"makerKey",DesignTools.MAKER_DEF_KEY)+","
+   +Prefs.i(this,"makerAccent",DesignTools.MAKER_DEF_ACCENT)+","
+   +Prefs.i(this,"makerAnim",DesignTools.MAKER_DEF_ANIM)+","
+   +Prefs.i(this,"makerFont",DesignTools.MAKER_DEF_FONT)+","
+   +Prefs.i(this,"makerGap",DesignTools.MAKER_DEF_GAP)+","
+   +Prefs.i(this,"makerRadius",DesignTools.MAKER_DEF_RADIUS)+","
+   +Prefs.i(this,"makerGlow",DesignTools.MAKER_DEF_GLOW);
+ }
+ void applyMakerSnapshot(String snap){
+  try{
+   String[] v=snap.split(",");
+   if(v.length<9)return;
+   Prefs.sp(this).edit()
+    .putInt("makerShape",Integer.parseInt(v[0]))
+    .putInt("makerBg",Integer.parseInt(v[1]))
+    .putInt("makerKey",Integer.parseInt(v[2]))
+    .putInt("makerAccent",Integer.parseInt(v[3]))
+    .putInt("makerAnim",Integer.parseInt(v[4]))
+    .putInt("makerFont",Integer.parseInt(v[5]))
+    .putInt("makerGap",Integer.parseInt(v[6]))
+    .putInt("makerRadius",Integer.parseInt(v[7]))
+    .putInt("makerGlow",Integer.parseInt(v[8]))
+    .putInt("designPreset",DesignTools.CUSTOM).apply();
+   Prefs.invalidateColors();
+  }catch(Exception ignored){}
+ }
+ View makerCard(int[] col){
+  LinearLayout c=card(col);c.setBackground(glass(col[2],alpha(col[5],90),24));
+  c.addView(eyebrow("theme maker",col));
+  c.addView(h2("build your own keys",col));
+  c.addView(body("every control previews live up top. apply wears it on the real keyboard; save keeps up to 3 builds. reset goes back to the starter build.",col));
+  c.addView(dropdown("makerShape","keycap shape",DesignTools.MAKER_SHAPES,
+   DesignTools.clampMakerShape(Prefs.i(this,"makerShape",DesignTools.MAKER_DEF_SHAPE)),col,
+   ii->{Prefs.sp(this).edit().putInt("makerShape",ii).apply();build();}));
+  int[] bgPal={0xFF0B0B14,0xFF000000,0xFF0B1030,0xFF171038,0xFF0E2233,0xFF0A0A0B,0xFF12060C,0xFF041414,
+   0xFF1A1207,0xFF101820,0xFF200A2E,0xFF0A1A12,0xFF2A0E14,0xFF0D1B2E,0xFF1E1E2E,0xFFF7F3EA};
+  int[] keyPal={0xFF23233A,0xFF2A1B4D,0xFF1B2150,0xFF4B2E9E,0xFF1B3448,0xFF141414,0xFF38182A,0xFF0E2E2E,
+   0xFF3A2A14,0xFF263238,0xFF4A1A5E,0xFF14532D,0xFF5E1A24,0xFF1E3A5F,0xFF313244,0xFFFFFFFF};
+  int[] accPal={0xFFFF5CA8,0xFFFF4B3E,0xFFA86BFF,0xFF22D3EE,0xFF38BDF8,0xFFA3E635,0xFFFFB300,0xFFFF7A45,
+   0xFF00E5CC,0xFF4ADE80,0xFFE040FB,0xFF7C4DFF,0xFFFF1744,0xFF00D4FF,0xFFB45CFF,0xFFFFFFFF};
+  c.addView(makerSwatches("background color","makerBg",DesignTools.MAKER_DEF_BG,bgPal,col));
+  c.addView(makerSwatches("keycap color","makerKey",DesignTools.MAKER_DEF_KEY,keyPal,col));
+  c.addView(makerSwatches("accent color","makerAccent",DesignTools.MAKER_DEF_ACCENT,accPal,col));
+  c.addView(dropdown("makerAnim","background / animation",DesignTools.MAKER_BACKGROUNDS,
+   DesignTools.clampMakerBg(Prefs.i(this,"makerAnim",DesignTools.MAKER_DEF_ANIM)),col,
+   ii->{Prefs.sp(this).edit().putInt("makerAnim",ii).apply();build();}));
+  c.addView(dropdown("makerFont","font",DesignTools.MAKER_FONTS,
+   DesignTools.clampMakerFont(Prefs.i(this,"makerFont",DesignTools.MAKER_DEF_FONT)),col,
+   ii->{Prefs.sp(this).edit().putInt("makerFont",ii).apply();build();}));
+  c.addView(miniSlider("spacing between keys","makerGap",0,12," dp",DesignTools.MAKER_DEF_GAP,col));
+  c.addView(miniSlider("corner radius","makerRadius",0,24," dp",DesignTools.MAKER_DEF_RADIUS,col));
+  c.addView(miniSlider("glow","makerGlow",0,100,"%",DesignTools.MAKER_DEF_GLOW,col));
+  c.addView(miniToggle("banner / background animation","patch_design_anim",true,col));
+  c.addView(miniSlider("animation speed","designAnimSpeed",25,300,"%",100,col));
+  c.addView(miniSlider("animation intensity","designAnimIntensity",0,150,"%",100,col));
+  boolean wearing=Prefs.designPreset(this)==DesignTools.CUSTOM;
+  c.addView(primary(wearing?"✓ wearing my theme":"apply my theme",col,v->{
+   Prefs.sp(this).edit().putInt("designPreset",DesignTools.CUSTOM).apply();
+   Prefs.invalidateColors();toast("my theme on — live on your keyboard");build();}));
+  for(int slot=1;slot<=3;slot++){
+   final int sl=slot;
+   String saved=Prefs.sp(this).getString("makerSlot"+sl,"");
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+   row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(6),dp(6),dp(6));
+   row.addView(text("saved build "+sl+(saved==null||saved.isEmpty()?" — empty":" — ready"),14,col[3],false),
+    new LinearLayout.LayoutParams(0,-2,1));
+   Button save=new Button(this);save.setText("save");save.setAllCaps(false);save.setTextSize(13);
+   save.setTextColor(col[3]);save.setBackground(glass(col[1],0x33FFFFFF,14));
+   save.setLayoutParams(new LinearLayout.LayoutParams(dp(84),dp(48)));
+   save.setOnClickListener(v->{
+    Prefs.sp(this).edit().putString("makerSlot"+sl,makerSnapshot()).apply();
+    toast("saved build "+sl);build();});
+   row.addView(save);
+   Button apply=new Button(this);apply.setText("apply");apply.setAllCaps(false);apply.setTextSize(13);
+   apply.setTextColor(saved==null||saved.isEmpty()?col[4]:onAccent(col[5]));
+   apply.setBackground(saved==null||saved.isEmpty()?glass(col[1],0x22FFFFFF,14):fill(col[5],14));
+   LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(dp(84),dp(48));alp.leftMargin=dp(8);
+   apply.setLayoutParams(alp);
+   apply.setOnClickListener(v->{
+    String snap=Prefs.sp(this).getString("makerSlot"+sl,"");
+    if(snap==null||snap.isEmpty()){toast("build "+sl+" is empty — save first");return;}
+    applyMakerSnapshot(snap);toast("build "+sl+" on");build();});
+   row.addView(apply);
+   c.addView(row);
+  }
+  c.addView(primary("reset theme maker",col,v->{
+   Prefs.sp(this).edit()
+    .putInt("makerShape",DesignTools.MAKER_DEF_SHAPE)
+    .putInt("makerBg",DesignTools.MAKER_DEF_BG)
+    .putInt("makerKey",DesignTools.MAKER_DEF_KEY)
+    .putInt("makerAccent",DesignTools.MAKER_DEF_ACCENT)
+    .putInt("makerAnim",DesignTools.MAKER_DEF_ANIM)
+    .putInt("makerFont",DesignTools.MAKER_DEF_FONT)
+    .putInt("makerGap",DesignTools.MAKER_DEF_GAP)
+    .putInt("makerRadius",DesignTools.MAKER_DEF_RADIUS)
+    .putInt("makerGlow",DesignTools.MAKER_DEF_GLOW).apply();
+   Prefs.invalidateColors();toast("theme maker reset");build();}));
+  return c;
+ }
  void themes(int[] col){
-  sectionHead("themes","tap one, it loads","previews are the real colors. selected one wears the accent ring. my own palettes, nothing copied.",col);
+  sectionHead("themes","presets, maker + simple themes","full design presets and the diy theme maker live here. simple themes are recolors for classic. tap one, it loads live.",col);
+  int sub=themesSubTab();
+  LinearLayout segWrap=new LinearLayout(this);segWrap.setOrientation(LinearLayout.VERTICAL);
+  segWrap.addView(segmented("themes",new String[]{"presets","theme maker","simple themes"},sub,col,
+   ii->{Prefs.sp(this).edit().putInt("themesSubTab",ii).apply();build();}));
+  root.addView(segWrap);
   LinearLayout hc=card(col);hc.setBackground(glass(col[2],alpha(col[5],110),24));
-  hc.addView(eyebrow("right now wearing",col));
-  hc.addView(text(Prefs.themeName(this),19,col[3],true));
-  hc.addView(body(Prefs.THEME_NAMES.length+" built-in themes"+(Prefs.customThemes(this).isEmpty()?"":" + "+Prefs.customThemes(this).size()+" imported")+"  •  amoled, glass, neon, material, retro, light"
-   +(Prefs.b(this,"patch_amoled",false)?"  •  amoled dark is forcing true black":"")
-   +(Prefs.b(this,"patch_frosted",false)?"  •  frosted see-through is on":"")
+  hc.addView(eyebrow(sub==1?"theme maker preview":"right now wearing",col));
+  hc.addView(text(sub==1?"My Theme":Prefs.themeName(this),19,col[3],true));
+  hc.addView(body("simple theme underneath: "+Prefs.simpleThemeName(this)
+   +"  •  "+Prefs.THEME_NAMES.length+" built-in simple themes"
+   +(Prefs.customThemes(this).isEmpty()?"":" + "+Prefs.customThemes(this).size()+" imported")
    +(Prefs.b(this,"patch_custom_accent",false)?"  •  your custom accent is riding on top":""),col));
-  hc.addView(previewKeyboard(col));
+  previewHolder=new LinearLayout(this);previewHolder.setOrientation(LinearLayout.VERTICAL);
+  previewHolder.addView(previewKeyboard(col,sub==1?DesignTools.CUSTOM:-1));
+  hc.addView(previewHolder);
   root.addView(hc);
+  if(sub==0){root.addView(designCard(col));return;}
+  if(sub==1){root.addView(makerCard(col));return;}
   {
    LinearLayout ac=card(col);ac.addView(eyebrow("custom accent",col));
    ac.addView(body(Prefs.b(this,"patch_custom_accent",false)?"your accent is on, tap a color to change it. it beats the theme accent and monet.":"tap a color and it rides on any theme, monet included.",col));
@@ -1885,7 +2278,7 @@ public class MainActivity extends Activity{
   }
  }
  View themeCard(int i,int[] col){
-  boolean sel=!Prefs.customThemeActive(this)&&Prefs.theme(this)==i;
+  boolean sel=Prefs.designPreset(this)==DesignTools.CLASSIC&&!Prefs.customThemeActive(this)&&Prefs.theme(this)==i;
   // preview = what you actually get: the selected theme shows its
   // effective colors (amoled/frosted/custom accent/monet applied),
   // the rest show their base palette exactly as they will load.
@@ -1921,7 +2314,7 @@ public class MainActivity extends Activity{
   View strip=new View(this);strip.setBackground(fill(tc[5],4));
   LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,dp(5));strip.setLayoutParams(stp);
   LinearLayout.LayoutParams stp2=new LinearLayout.LayoutParams(-1,dp(5));stp2.topMargin=dp(10);strip.setLayoutParams(stp2);c.addView(strip);
-  c.setOnClickListener(v->{Prefs.sp(this).edit().putInt("theme",i).putBoolean("customThemeActive",false).apply();toast(Prefs.THEME_NAMES[i]+" loaded");build();});
+  c.setOnClickListener(v->{Prefs.sp(this).edit().putInt("theme",i).putBoolean("customThemeActive",false).putInt("designPreset",DesignTools.CLASSIC).apply();Prefs.invalidateColors();toast(Prefs.THEME_NAMES[i]+" loaded in classic");build();});
   return c;
  }
  String bugReport(){
@@ -1936,11 +2329,11 @@ public class MainActivity extends Activity{
   String raw=Prefs.sp(this).getString("userDict","");int dict=(raw==null||raw.isEmpty())?0:raw.split(",").length;
   String clips=Prefs.sp(this).getString("clipHistory","");int clipN=(clips==null||clips.isEmpty())?0:clips.split("\u0001").length;
   return "SleekBoard bug report\n"
-   +"Version: v0.18.9 (build 35), package com.sleekkeyboard.app\n"
+   +"Version: v0.20.0 (build 40), package com.sleekkeyboard.app\n"
    +"Phone: "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+", Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\n"
    +"Keyboard turned on in Android settings: "+(enabled?"yes":"no — home tab, step 1")+"\n"
    +"Currently selected as your keyboard: "+(current?"yes":"no — home tab, step 2")+"\n"
-   +"Theme: "+Prefs.themeName(this)+"\n"
+   +"Design preset: "+Prefs.themeName(this)+" • simple theme underneath: "+Prefs.simpleThemeName(this)+"\n"
    +"Settings on: "+countOn()+" out of "+SETTINGS.length+(off.length()>0?"\nSettings off: "+off:"\nSettings off: none, all on")+"\n"
    +"Key press animation: "+ANIM_NAMES[Math.max(0,Math.min(ANIM_NAMES.length-1,Prefs.i(this,"animStyle",0)))]+", color mode "+Prefs.i(this,"animColorMode",0)+", speed "+Prefs.i(this,"animSpeed",200)+"%\n"
    +"Prediction (next-word guesses): "+(Prefs.b(this,"patch_prediction",true)?"on":"off")

@@ -1,7 +1,58 @@
+# SleekBoard v0.20.0 — release notes
+
+Type Lab default + full design presets + theme maker + 3D press.
+Cali picks (Jan 2, 2027): Type Lab exact as pictured, text adapted
+to real keyboard actions; earlier boards become presets too.
+
+- Fresh install = Type Lab: editorial flat borderless keys, coral
+  single accent, mono micro-labels (SUGGESTION / • TYPE LAB /
+  TYPE LAB — 01 / FLAT / NO BORDERS), animated marquee light
+  strip, suggestion text with coral-underlined middle, emoji +
+  settings (hub: clipboard/emoji/snippets/themes/settings).
+  Upgrades keep Classic and every existing setting untouched;
+  the old look, simple themes, mechanical caps and RGB all live
+  in Classic exactly as left.
+- 9 full presets + My Theme + Classic in Themes > Presets,
+  applying live: Type Lab, Crystal Caps (transparent caps,
+  visible pink/blue/purple switches, RGB wave underglow, frosted
+  suggestion pills, white pill spacebar), Arcade Deck (chunky
+  sculpted caps, neon outline per row, number row, side toolbar,
+  animated neon grid, gradient spacebar), Sleek Glass (glass
+  violet keys, suggestion pills + icon row, gradient space/enter),
+  Neon Outline (neon-outline keys, GIF/Clipboard/Themes chips,
+  number row, cyan enter), Mono Minimal (borderless, lime accent,
+  icon row, SLEEKBOARD_ACTIVE micro-label, lime enter), Studio
+  (violet gradient glass, gradient toolbar pill over aurora,
+  white pill spacebar), Clean (flat navy, cyan icon chips,
+  Recent emoji/clipboard row, cyan enter), Neon Keys (neon
+  outline mechanical keys over grid, number row, icon circles).
+  Presets change key shape/layout/toolbar/background — not
+  recolors. Simple themes moved to Themes > Simple themes and
+  wear in Classic; mechanical palettes/one-taps load Classic.
+- Theme maker (Themes > Theme maker): keycap shape (flat/
+  rounded/pill/square/sculpted 3D), background/keycap/accent
+  color swatches, background animation (still/marquee/RGB wave/
+  neon grid/aurora/starfield), font (Poppins/serif/mono/sans),
+  spacing, corner radius, glow. Every control previews live,
+  Apply wears My Theme, 3 save/apply slots, reset to starter.
+- 3D animated key press: pressed cap depresses, tilts toward
+  the touch point, squashes and its shadow shifts, driven by
+  the existing press animation. Toggle + intensity (0–200%) in
+  Themes > Presets. Perf guard: transform on the one animating
+  key only, no allocations in the input path, hit rects never
+  move, partial repaint unchanged.
+- Banner/background animation speed + intensity + off switch in
+  Themes. Animation repaints strip/footer bands only (66ms
+  ticker), never key rows, and pauses when the keyboard hides.
+- Separate Themes tab sub-tabs: Presets / Theme maker / Simple
+  themes, live preview pinned on top. No mega-list.
+- Installs over v0.19.3, same signer, settings/dictionary/
+  emails kept, no INTERNET permission. Full test suite + static
+  audits pass. Not device-tested: Cali verdict on feel/look.
+
 # SleekBoard v0.19.3 — release notes
 
-Lag + autocorrect sanity release. Cali report: "keyboard trash,
-hard to fuckin type" + "autocorrect cancer." Both real:
+Lag + autocorrect sanity release. Cali report: "hard to type" + autocorrect complaints. Both real:
 
 Lag (typing competed with the decoration):
 - Animated RGB (Wave is the default) full-invalidated the whole

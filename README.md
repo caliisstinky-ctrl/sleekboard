@@ -1,9 +1,33 @@
-# sleekboard v0.19.3
-yeah it's a keyboard. gboard vibes, my code tho. mechanical redo: 3d caps that sink, side walls, matte grain,
-rgb backlight, synthesized switch sounds. pink tiny accent.
+# sleekboard v0.20.0
+yeah it's a keyboard. gboard vibes, my code tho. type lab default: flat borderless keys,
+coral accent, mono labels, marquee strip. 9 full design presets + theme maker in the
+themes tab, 3d key press, mechanical caps + rgb in classic.
 vibe coded by cali + cali's musekick.
 package `com.sleekkeyboard.app`, installs over the old ones, settings stay.
 no internet. like, at all. ever.
+
+new in v0.20.0 — type lab + presets + theme maker:
+- fresh installs start on type lab exactly as picked (flat
+  borderless, coral, suggestion strip + marquee, emoji/settings).
+  upgrades keep classic + every setting exactly as left.
+- full presets in themes > presets: type lab, crystal caps
+  (transparent caps, visible switches, rgb wave, white spacebar),
+  arcade deck (chunky neon rows, number row, side toolbar, grid),
+  sleek glass, neon outline, mono minimal, studio, clean,
+  neon keys, my theme, classic. key shape/layout/toolbar/
+  background all change, apply live.
+- theme maker in themes > theme maker: keycap shape, background/
+  keycap/accent colors, background animation, font, spacing,
+  radius, glow — live preview, apply, 3 save slots, reset.
+- simple themes are recolors in themes > simple themes, wear in
+  classic. mechanical studio palettes/presets load classic too.
+- 3d key press: cap depresses, tilts toward your touch, shadow
+  shifts. toggle + intensity in themes > presets. one key at a
+  time, no allocations, typing path untouched.
+- banner/background animation: speed + intensity + off in
+  themes. strip/footer only, pauses when keyboard hides.
+- installs over v0.19.3, same signer, settings/dictionary/
+  emails kept, no INTERNET permission.
 
 new in v0.19.2 — autofill + storage fix:
 - inline autofill chips fixed: style bundle had the wrong

@@ -5,7 +5,7 @@ standard as SleekInstaller/SleekLauncher: correlating tabs, no
 endless scrolling, missing options added, dead options wired or
 removed, sliders/live previews fixed, test and fix bugs.
 
-APK: `~/workspace/your_files/sleekboard-v0.17.0.apk`, 201K,
+APK: `dist/sleekboard-v0.17.0.apk`, 201K,
 `com.sleekkeyboard.app`, versionCode 23 / 0.17.0, signer SHA-256
 `da8600ae…f966713` identical to v0.16.1, installs over keeping
 settings/dictionary, no INTERNET permission. Local only, not

@@ -2,7 +2,7 @@
 # Off-device logic tests for the Root tab helpers (pure Java, no Android).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export JAVA_HOME="${JAVA_HOME:-$HOME/workspace/jdk/current}"
+export JAVA_HOME="${JAVA_HOME:-/path/to/jdk17}"
 export PATH="$JAVA_HOME/bin:$PATH"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -14,13 +14,15 @@ javac -encoding UTF-8 -d "$OUT" \
   app/src/main/java/com/sleekkeyboard/app/TypingTools.java \
   app/src/main/java/com/sleekkeyboard/app/SettingsCatalog.java \
   app/src/main/java/com/sleekkeyboard/app/MechTools.java \
+  app/src/main/java/com/sleekkeyboard/app/DesignTools.java \
   tests/RootToolsTest.java \
   tests/AppearanceToolsTest.java \
   tests/NavToolsTest.java \
   tests/HubToolsTest.java \
   tests/TypingToolsTest.java \
   tests/SettingsCatalogTest.java \
-  tests/MechToolsTest.java
+  tests/MechToolsTest.java \
+  tests/DesignToolsTest.java
 java -cp "$OUT" RootToolsTest
 java -cp "$OUT" AppearanceToolsTest
 java -cp "$OUT" NavToolsTest
@@ -28,6 +30,7 @@ java -cp "$OUT" HubToolsTest
 java -cp "$OUT" TypingToolsTest
 java -cp "$OUT" SettingsCatalogTest
 java -cp "$OUT" MechToolsTest
+java -cp "$OUT" DesignToolsTest
 
 # --- v0.15.1 static audit: opening Root must spawn zero su ---
 MAIN=app/src/main/java/com/sleekkeyboard/app/MainActivity.java
@@ -263,7 +266,7 @@ grep -q 'emailFragLocal' "$IME" || fail15 "local email fragment missing"
 grep -q 'glideAdd' "$IME" || fail15 "primitive glide trail missing"
 grep -q 'isWordChars' "$IME" || fail15 "regex-free word check missing"
 grep -q 'debuggable="true"' scripts/build-manual.sh && fail15 "build still debuggable"
-grep -q 'version-name 0.19.3' scripts/build-manual.sh || fail15 "version not bumped"
+grep -q 'version-name 0.20.0' scripts/build-manual.sh || fail15 "version not bumped"
 echo "ok - static audit: v0.18.9 deep perf pass"
 
 # --- v0.19.0 static audit: mechanical redo ---
@@ -310,3 +313,35 @@ grep -q 'fadeFx' "$IME" || fail19 "rgb fade map gating missing"
 grep -q 'slang kept' tests/TypingToolsTest.java || fail19 "slang tests missing"
 grep -q 'offer-only' "$IME" || fail19 "slang expansion not offer-only"
 echo "ok - static audit: v0.19.3 lag + autocorrect sanity"
+
+# --- v0.20.0 static audit: design presets, theme maker, 3d press ---
+fail20(){ echo "STATIC FAIL: $1"; exit 1; }
+DESIGN=app/src/main/java/com/sleekkeyboard/app/DesignTools.java
+for name in "Type Lab" "Crystal Caps" "Arcade Deck" "Sleek Glass" "Neon Outline" "Mono Minimal" "Studio" "Clean" "Neon Keys" "My Theme" "Classic"; do
+  grep -q "\"$name\"" "$DESIGN" || fail20 "preset missing: $name"
+done
+grep -q 'defaultPreset' "$DESIGN" || fail20 "fresh/upgrade default logic missing"
+grep -q 'Prefs.designPreset(this)' "$IME" || fail20 "ime migration not first"
+grep -q 'buildDesignToolbar' "$IME" || fail20 "preset toolbars missing"
+grep -q 'drawPresetKey' "$IME" || fail20 "preset keycaps missing"
+grep -q 'drawDesignBackground' "$IME" || fail20 "preset backgrounds missing"
+grep -q 'designTicker' "$IME" || fail20 "strip ticker missing"
+grep -q 'stopDesignTicker' "$IME" || fail20 "ticker pause on hide missing"
+grep -q 'patch_design_anim' "$IME" || fail20 "animation off switch not wired in ime"
+grep -q 'designAnimSpeed' "$IME" || fail20 "animation speed not wired in ime"
+grep -q 'designAnimIntensity' "$IME" || fail20 "animation intensity not wired in ime"
+grep -q 'patch_3d_press' "$IME" || fail20 "3d press toggle not wired in ime"
+grep -q 'press3dIntensity' "$IME" || fail20 "3d press intensity not wired in ime"
+grep -q 'pressTiltDeg' "$IME" || fail20 "3d press tilt missing"
+grep -q 'designCard(col)' "$MAIN" || fail20 "preset picker missing"
+grep -q 'makerCard(col)' "$MAIN" || fail20 "theme maker missing"
+for key in makerShape makerBg makerKey makerAccent makerAnim makerFont makerGap makerRadius makerGlow; do
+  grep -q "\"$key\"" "$MAIN" || fail20 "maker control missing in app: $key"
+  grep -q "\"$key\"" "$IME" || grep -q "\"$key\"" app/src/main/java/com/sleekkeyboard/app/Prefs.java || fail20 "maker control not wired in ime/prefs: $key"
+done
+grep -q 'makerSlot' "$MAIN" || fail20 "maker save slots missing"
+grep -q 'reset theme maker' "$MAIN" || fail20 "maker reset missing"
+grep -q 'themesSubTab' "$MAIN" || fail20 "themes sub-tabs missing"
+grep -q 'previewKeyboard(col,sub==1' "$MAIN" || fail20 "maker live preview missing"
+grep -q 'android.permission.INTERNET' app/src/main/AndroidManifest.xml && fail20 "INTERNET permission appeared"
+echo "ok - static audit: v0.20.0 design presets, theme maker, 3d press"

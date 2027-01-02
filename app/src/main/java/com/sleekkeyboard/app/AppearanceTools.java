@@ -222,7 +222,17 @@ public final class AppearanceTools {
         "patch_frosted", "transparency", "glow", "patch_borders",
         "animStyle", "patch_key_anim", "animColorMode", "animColor",
         "animPalette", "animSpeed", "animIntensity", "animGlow",
-        "patch_anim_toolbar", "patch_anim_release", "patch_monet", "patch_3d_keys"
+        "patch_anim_toolbar", "patch_anim_release", "patch_monet", "patch_3d_keys",
+        "designPreset", "patch_design_anim", "designAnimSpeed",
+        "designAnimIntensity", "patch_3d_press", "press3dIntensity",
+        "makerShape", "makerBg", "makerKey", "makerAccent",
+        "makerAnim", "makerFont", "makerGap", "makerRadius",
+        "makerGlow",
+        "patch_mech", "mechProfile", "mechDepth", "patch_mech_matte",
+        "patch_caps_light", "patch_mech_entrance", "mechAccentKeys",
+        "patch_rgb", "patch_rgb_smooth_fade", "rgbEffect", "rgbColor",
+        "rgbIntensity", "mechPalette", "mechMode", "mechSound",
+        "patch_upper_labels", "borderWidth"
     };
     public static boolean isPositionKey(String k) {
         for (String p : POSITION_KEYS) if (p.equals(k)) return true;
